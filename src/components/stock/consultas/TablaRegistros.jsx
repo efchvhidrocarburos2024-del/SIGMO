@@ -3,26 +3,39 @@ import { thS, tdS } from '../../../utils/stock'
 
 const TAM_PAGINA = 50
 
+const valorDe = (col, fila) => {
+  try {
+    if (col && typeof col.valor === 'function') return col.valor(fila)
+    return fila?.[col?.key]
+  } catch {
+    return undefined
+  }
+}
+
 export default function TablaRegistros({ columnas, filas, cargando, vacioTexto, renderAcciones }) {
   const [orden, setOrden] = useState({ key: null, dir: 1 })
   const [pagina, setPagina] = useState(0)
 
+  const lista = Array.isArray(filas) ? filas : []
+
   const ordenadas = useMemo(() => {
-    if (!orden.key) return filas
+    if (!orden.key) return lista
     const col = columnas.find((c) => c.key === orden.key)
-    const copiar = [...filas]
+    if (!col || !col.tipo) return lista
+    const copiar = [...lista]
     copiar.sort((a, b) => {
-      const va = col?.valor ? col.valor(a) : a[orden.key]
-      const vb = col?.valor ? col.valor(b) : b[orden.key]
-      if (col?.tipo === 'num') return (Number(va) || 0) - (Number(vb) || 0)
-      if (col?.tipo === 'fecha') return new Date(va || 0) - new Date(vb || 0)
+      const va = valorDe(col, a)
+      const vb = valorDe(col, b)
+      if (col.tipo === 'num') return (Number(va) || 0) - (Number(vb) || 0)
+      if (col.tipo === 'fecha') return new Date(va || 0) - new Date(vb || 0)
       return String(va ?? '').localeCompare(String(vb ?? ''), 'es')
     })
     return orden.dir === 1 ? copiar : copiar.reverse()
-  }, [filas, orden, columnas])
+  }, [lista, orden, columnas])
 
   const totalPaginas = Math.max(1, Math.ceil(ordenadas.length / TAM_PAGINA))
-  const visibles = ordenadas.slice(pagina * TAM_PAGINA, pagina * TAM_PAGINA + TAM_PAGINA)
+  const paginaSegura = Math.min(pagina, totalPaginas - 1)
+  const visibles = ordenadas.slice(paginaSegura * TAM_PAGINA, paginaSegura * TAM_PAGINA + TAM_PAGINA)
 
   const clicar = (key, tipo) => {
     if (!tipo) return
@@ -30,12 +43,8 @@ export default function TablaRegistros({ columnas, filas, cargando, vacioTexto, 
     setPagina(0)
   }
 
-  if (cargando) {
-    return <p style={{ padding: '40px', textAlign: 'center', color: '#6b7280' }}>Cargando registros…</p>
-  }
-  if (!ordenadas.length) {
-    return <p style={{ padding: '40px', textAlign: 'center', color: '#6b7280' }}>{vacioTexto}</p>
-  }
+  if (cargando) return <p style={{ padding: '40px', textAlign: 'center', color: '#6b7280' }}>Cargando registros…</p>
+  if (!ordenadas.length) return <p style={{ padding: '40px', textAlign: 'center', color: '#6b7280' }}>{vacioTexto}</p>
 
   return (
     <div>
@@ -56,12 +65,12 @@ export default function TablaRegistros({ columnas, filas, cargando, vacioTexto, 
               <tr key={f.id} style={{ borderBottom: '1px solid #eee' }}>
                 {columnas.map((c) => (
                   <td key={c.key} style={{ ...tdS, textAlign: c.align || 'left', fontWeight: c.bold ? 700 : 400 }}>
-                    {c.render ? c.render(f) : (c.valor ? c.valor(f) : f[c.key])}
+                    {typeof c.render === 'function' ? c.render(f) : (c.valor ? valorDe(c, f) : f[c.key])}
                   </td>
                 ))}
                 <td style={{ ...tdS, textAlign: 'center' }}>
                   <div style={{ display: 'inline-flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'center' }}>
-                    {renderAcciones(f)}
+                    {typeof renderAcciones === 'function' ? renderAcciones(f) : null}
                   </div>
                 </td>
               </tr>
@@ -70,12 +79,12 @@ export default function TablaRegistros({ columnas, filas, cargando, vacioTexto, 
         </table>
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '12px', fontSize: '13px', color: '#6b7280' }}>
-        <span>{ordenadas.length} registro(s) · página {pagina + 1} de {totalPaginas}</span>
+        <span>{ordenadas.length} registro(s) · página {paginaSegura + 1} de {totalPaginas}</span>
         <div style={{ display: 'flex', gap: '8px' }}>
-          <button disabled={pagina === 0} onClick={() => setPagina(p => p - 1)}
-            style={{ padding: '6px 12px', borderRadius: '6px', border: '1px solid #d1d5db', background: 'white', cursor: pagina === 0 ? 'not-allowed' : 'pointer', opacity: pagina === 0 ? 0.5 : 1 }}>← Anterior</button>
-          <button disabled={pagina >= totalPaginas - 1} onClick={() => setPagina(p => p + 1)}
-            style={{ padding: '6px 12px', borderRadius: '6px', border: '1px solid #d1d5db', background: 'white', cursor: pagina >= totalPaginas - 1 ? 'not-allowed' : 'pointer', opacity: pagina >= totalPaginas - 1 ? 0.5 : 1 }}>Siguiente →</button>
+          <button disabled={paginaSegura === 0} onClick={() => setPagina(p => p - 1)}
+            style={{ padding: '6px 12px', borderRadius: '6px', border: '1px solid #d1d5db', background: 'white', cursor: paginaSegura === 0 ? 'not-allowed' : 'pointer', opacity: paginaSegura === 0 ? 0.5 : 1 }}>← Anterior</button>
+          <button disabled={paginaSegura >= totalPaginas - 1} onClick={() => setPagina(p => p + 1)}
+            style={{ padding: '6px 12px', borderRadius: '6px', border: '1px solid #d1d5db', background: 'white', cursor: paginaSegura >= totalPaginas - 1 ? 'not-allowed' : 'pointer', opacity: paginaSegura >= totalPaginas - 1 ? 0.5 : 1 }}>Siguiente →</button>
         </div>
       </div>
     </div>

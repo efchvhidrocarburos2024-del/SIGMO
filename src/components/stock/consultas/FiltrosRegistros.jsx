@@ -9,21 +9,7 @@ const CHIPS = [
 ]
 
 export default function FiltrosRegistros({ filtros, setFiltros, plantas, proveedores, grupos, estados }) {
-  const set = (k, v) => setFiltros((f) => ({ ...f, [k]: v }))
-  const hoy = new Date(); hoy.setHours(0, 0, 0, 0)
-  const en7 = new Date(hoy); en7.setDate(en7.getDate() + 7)
-
-  const pasaChip = (f) => {
-    const ini = new Date(f.fecha_inicio), fin = new Date(f.fecha_fin)
-    const e = (f.estado || '').toLowerCase()
-    switch (filtros.chip) {
-      case 'vigentes': return ini <= hoy && fin >= hoy && !e.startsWith('cancel')
-      case 'por_vencer': return fin >= hoy && fin <= en7 && !e.startsWith('cancel')
-      case 'vencidas': return fin < hoy && !e.startsWith('cancel')
-      case 'anuladas': return e.startsWith('cancel')
-      default: return true
-    }
-  }
+  const set = (k, v) => setFiltros((prev) => ({ ...prev, [k]: v }))
 
   return (
     <div style={{ background: 'white', border: '1px solid #e5e7eb', borderRadius: '10px', padding: '16px', marginBottom: '16px' }}>
@@ -53,7 +39,7 @@ export default function FiltrosRegistros({ filtros, setFiltros, plantas, proveed
           <label style={labelS}>Estado</label>
           <select style={inputS} value={filtros.estado} onChange={(e) => set('estado', e.target.value)}>
             <option value="">Todos</option>
-            {estados.map((e) => <option key={e} value={e}>{e}</option>)}
+            {(estados || []).map((e) => <option key={e} value={e}>{e}</option>)}
           </select>
         </div>
         <div>
@@ -80,19 +66,17 @@ export default function FiltrosRegistros({ filtros, setFiltros, plantas, proveed
             }}>{c.label}</button>
         ))}
       </div>
-      <span style={{ display: 'none' }}>{pasaChip({})}</span>
     </div>
   )
 }
 
-export { CHIPS }
 export function aplicarFiltrosCliente(filas, filtros) {
   const hoy = new Date(); hoy.setHours(0, 0, 0, 0)
   const en7 = new Date(hoy); en7.setDate(en7.getDate() + 7)
-  const texto = (filtros.texto || '').toLowerCase()
-  return filas.filter((f) => {
+  const texto = String(filtros.texto || '').toLowerCase()
+  return (filas || []).filter((f) => {
     const ini = new Date(f.fecha_inicio), fin = new Date(f.fecha_fin)
-    const e = (f.estado || '').toLowerCase()
+    const e = String(f.estado || '').toLowerCase()
     if (filtros.chip === 'vigentes' && !(ini <= hoy && fin >= hoy && !e.startsWith('cancel'))) return false
     if (filtros.chip === 'por_vencer' && !(fin >= hoy && fin <= en7 && !e.startsWith('cancel'))) return false
     if (filtros.chip === 'vencidas' && !(fin < hoy && !e.startsWith('cancel'))) return false
