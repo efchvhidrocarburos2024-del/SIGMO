@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { supabase } from '../../supabase'
 import toast from 'react-hot-toast'
 import { Card, Boton } from '../ui'
@@ -6,10 +6,27 @@ import AvisoAdelantosPendientes from './consultas/AvisoAdelantosPendientes'
 
 const fmt = (n) => new Intl.NumberFormat('es-PE', { maximumFractionDigits: 2 }).format(Number(n || 0))
 
-// ── Detección de solape de períodos ─────────────────────────
 const solapan = (aIni, aFin, bIni, bFin) => {
   if (!aIni || !aFin || !bIni || !bFin) return false
   return new Date(aIni) <= new Date(bFin) && new Date(aFin) >= new Date(bIni)
+}
+
+// Oculta el indicador nativo para que solo se vea nuestro botón 📅
+const ESTILOS_FECHA = `
+  .rc-date::-webkit-calendar-picker-indicator { display: none; opacity: 0; }
+  .rc-date { cursor: pointer; }
+`
+
+const dateInputStyle = {
+  width: '100%', padding: '10px', paddingRight: '35px', borderRadius: '6px',
+  border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: 'white',
+  color: 'black', boxSizing: 'border-box',
+}
+
+const calendarBtnStyle = {
+  position: 'absolute', right: '7px', top: '50%', transform: 'translateY(-50%)',
+  fontSize: '16px', cursor: 'pointer', background: 'none', border: 'none',
+  padding: '2px', lineHeight: 1,
 }
 
 export default function RegistrarCuota({ onVolver, rol }) {
@@ -30,17 +47,8 @@ export default function RegistrarCuota({ onVolver, rol }) {
     compensacion: false, id_planta_alterna: '', cantidad_compensada: '',
   }])
   const [guardando, setGuardando] = useState(false)
-  const [resumenPlanta, setResumenPlanta] = useState({}) // { [index]: { planta, asesorExistente, nuevo, disponible } }
-
-  const dateInputStyle = {
-    width: '100%', padding: '10px', paddingRight: '35px', borderRadius: '6px',
-    border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: 'white',
-    color: 'black', boxSizing: 'border-box',
-  }
-  const calendarIconStyle = {
-    position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)',
-    pointerEvents: 'none', fontSize: '16px', color: '#6b7280',
-  }
+  const [resumenPlanta, setResumenPlanta] = useState({})
+  const dateRefs = useRef({})
 
   useEffect(() => {
     const cargarDatos = async () => {
@@ -57,7 +65,7 @@ export default function RegistrarCuota({ onVolver, rol }) {
     cargarDatos()
   }, [])
 
-  // ── Recalcular resumen de planta (cuota planta − asesores existentes − nuevas) ──
+  // ── Resumen de disponible para modo Asesor (anti-sobregiro) ──
   useEffect(() => {
     let vivo = true
     const recalcular = async () => {
@@ -69,42 +77,27 @@ export default function RegistrarCuota({ onVolver, rol }) {
         try {
           const [qPlanta, qAsesores] = await Promise.all([
             supabase.from('cuotas')
-              .select('id, cantidad, cantidad_reasignada, cantidad_adicional, cantidad_adelanto, fecha_inicio, fecha_fin, estado')
-              .eq('id_planta', idPlanta)
-              .eq('id_producto', p.id_producto)
-              .eq('tipo_registro', 'planta')
-              .eq('estado', 'activa'),
+              .select('cantidad, cantidad_reasignada, cantidad_adicional, cantidad_adelanto, fecha_inicio, fecha_fin')
+              .eq('id_planta', idPlanta).eq('id_producto', p.id_producto)
+              .eq('tipo_registro', 'planta').eq('estado', 'activa'),
             supabase.from('cuotas')
-              .select('id, cantidad, cantidad_reasignada, cantidad_adicional, cantidad_adelanto, fecha_inicio, fecha_fin, estado')
-              .eq('id_planta', idPlanta)
-              .eq('id_producto', p.id_producto)
-              .eq('tipo_registro', 'asesor')
-              .eq('estado', 'activa'),
+              .select('cantidad, cantidad_reasignada, cantidad_adicional, cantidad_adelanto, fecha_inicio, fecha_fin')
+              .eq('id_planta', idPlanta).eq('id_producto', p.id_producto)
+              .eq('tipo_registro', 'asesor').eq('estado', 'activa'),
           ])
-
+          const disp = (c) => Number(c.cantidad || 0) + Number(c.cantidad_reasignada || 0) + Number(c.cantidad_adicional || 0) + Number(c.cantidad_adelanto || 0)
           const filasPlanta = (qPlanta.data || []).filter((f) => solapan(f.fecha_inicio, f.fecha_fin, p.fecha_inicio, p.fecha_fin))
           const filasAsesor = (qAsesores.data || []).filter((f) => solapan(f.fecha_inicio, f.fecha_fin, p.fecha_inicio, p.fecha_fin))
-
-          const disp = (c) => Number(c.cantidad || 0) + Number(c.cantidad_reasignada || 0) + Number(c.cantidad_adicional || 0) + Number(c.cantidad_adelanto || 0)
           const totalPlanta = filasPlanta.reduce((s, f) => s + disp(f), 0)
           const totalAsesor = filasAsesor.reduce((s, f) => s + disp(f), 0)
-
-          // Suma de las "nuevas" cuotas del formulario para el MISMO producto (incluye la actual)
-          const totalNuevas = productosForm
-            .filter((x, idx) => x.id_producto === p.id_producto)
-            .reduce((s, x) => s + Number(x.cantidad || 0), 0)
-
+          const totalNuevas = productosForm.filter((x) => x.id_producto === p.id_producto).reduce((s, x) => s + Number(x.cantidad || 0), 0)
           nuevo[i] = {
-            totalPlanta,
-            totalAsesorExistente: totalAsesor,
-            totalNuevas,
+            totalPlanta, totalAsesorExistente: totalAsesor, totalNuevas,
             disponible: totalPlanta - totalAsesor,
             excedente: Math.max(0, (totalAsesor + totalNuevas) - totalPlanta),
             tieneCuotaPlanta: totalPlanta > 0,
           }
-        } catch (e) {
-          console.warn('Error calculando resumen', e)
-        }
+        } catch (e) { console.warn('Error calculando resumen', e) }
       }
       if (vivo) setResumenPlanta(nuevo)
     }
@@ -113,6 +106,18 @@ export default function RegistrarCuota({ onVolver, rol }) {
   }, [tipoRegistro, idPlanta, productosForm])
 
   const camposObligatoriosCompletos = idPlanta && idProveedor && (tipoRegistro === 'planta' || idAsesor)
+
+  // ── Abrir el selector de fecha al pulsar el 📅 ──
+  const abrirPicker = (key) => {
+    const el = dateRefs.current[key]
+    if (!el) return
+    try {
+      if (typeof el.showPicker === 'function') el.showPicker()
+      else el.focus()
+    } catch {
+      el.focus()
+    }
+  }
 
   const agregarProducto = () => {
     setProductosForm([...productosForm, {
@@ -164,61 +169,86 @@ export default function RegistrarCuota({ onVolver, rol }) {
     }
 
     // ════════════════════════════════════════════════════════════
-    // 🛡️ VALIDACIÓN DE SOBREGIRO SOLO PARA CUOTA POR ASESOR
+    // 🛡️ VALIDACIÓN 1: producto repetido DENTRO del mismo formulario
+    // ════════════════════════════════════════════════════════════
+    const vistos = new Set()
+    for (const p of productosForm) {
+      if (vistos.has(p.id_producto)) {
+        const nombre = productos.find((x) => x.id === p.id_producto)?.nombre || 'Un producto'
+        return toast.error(`${nombre} aparece dos veces en el formulario. Elimina una fila o cámbiala.`, { duration: 5000 })
+      }
+      vistos.add(p.id_producto)
+    }
+
+    // ════════════════════════════════════════════════════════════
+    // 🛡️ VALIDACIÓN 2: registro duplicado CONTRA la base de datos
+    // (misma planta + proveedor + producto + tipo + fechas exactas)
+    // ════════════════════════════════════════════════════════════
+    for (const p of productosForm) {
+      const nombre = productos.find((x) => x.id === p.id_producto)?.nombre || 'Producto'
+      let q = supabase.from('cuotas')
+        .select('id')
+        .eq('id_planta', idPlanta)
+        .eq('id_proveedor', idProveedor)
+        .eq('id_producto', p.id_producto)
+        .eq('tipo_registro', tipoRegistro)
+        .eq('fecha_inicio', p.fecha_inicio)
+        .eq('fecha_fin', p.fecha_fin)
+        .neq('estado', 'cancelada')
+      if (tipoRegistro === 'asesor') q = q.eq('id_asesor', idAsesor)
+
+      const { data, error } = await q
+      if (error) return toast.error('Error validando duplicados: ' + error.message)
+      if (data && data.length > 0) {
+        return toast.error(
+          `Duplicado detectado: ya existe una cuota ${tipoRegistro === 'planta' ? 'de planta' : 'de asesor'} de ${nombre} para el período ${p.fecha_inicio} → ${p.fecha_fin}. Edítala en "Consultar y Editar" en lugar de crearla de nuevo.`,
+          { duration: 6000 }
+        )
+      }
+    }
+
+    // ════════════════════════════════════════════════════════════
+    // 🛡️ VALIDACIÓN 3: sobregiro (solo modo Asesor)
     // ════════════════════════════════════════════════════════════
     if (tipoRegistro === 'asesor') {
-      // Agrupar nuevas por producto para sumar total del formulario
       const porProducto = new Map()
-      productosForm.forEach((p, i) => {
-        const key = p.id_producto
-        const acc = porProducto.get(key) || { totalNuevo: 0, indices: [] }
+      productosForm.forEach((p) => {
+        const acc = porProducto.get(p.id_producto) || { totalNuevo: 0 }
         acc.totalNuevo += Number(p.cantidad || 0)
-        acc.indices.push(i)
-        porProducto.set(key, acc)
+        porProducto.set(p.id_producto, acc)
       })
-
       const errores = []
       for (const [idProd, info] of porProducto.entries()) {
-        const productoNombre = productos.find((pr) => pr.id === idProd)?.nombre || 'Producto'
-        const primerIndice = info.indices[0]
-        const primerP = productosForm[primerIndice]
-
+        const nombre = productos.find((pr) => pr.id === idProd)?.nombre || 'Producto'
+        const ref = productosForm.find((x) => x.id_producto === idProd)
         const [qPlanta, qAsesores] = await Promise.all([
           supabase.from('cuotas')
-            .select('id, cantidad, cantidad_reasignada, cantidad_adicional, cantidad_adelanto, fecha_inicio, fecha_fin')
-            .eq('id_planta', idPlanta).eq('id_producto', idProd)
-            .eq('tipo_registro', 'planta').eq('estado', 'activa'),
+            .select('cantidad, cantidad_reasignada, cantidad_adicional, cantidad_adelanto, fecha_inicio, fecha_fin')
+            .eq('id_planta', idPlanta).eq('id_producto', idProd).eq('tipo_registro', 'planta').eq('estado', 'activa'),
           supabase.from('cuotas')
-            .select('id, cantidad, cantidad_reasignada, cantidad_adicional, cantidad_adelanto, fecha_inicio, fecha_fin')
-            .eq('id_planta', idPlanta).eq('id_producto', idProd)
-            .eq('tipo_registro', 'asesor').eq('estado', 'activa'),
+            .select('cantidad, cantidad_reasignada, cantidad_adicional, cantidad_adelanto, fecha_inicio, fecha_fin')
+            .eq('id_planta', idPlanta).eq('id_producto', idProd).eq('tipo_registro', 'asesor').eq('estado', 'activa'),
         ])
-
         const disp = (c) => Number(c.cantidad || 0) + Number(c.cantidad_reasignada || 0) + Number(c.cantidad_adicional || 0) + Number(c.cantidad_adelanto || 0)
-
-        const plantaSolap = (qPlanta.data || []).filter((f) => solapan(f.fecha_inicio, f.fecha_fin, primerP.fecha_inicio, primerP.fecha_fin))
-        const asesSolap = (qAsesores.data || []).filter((f) => solapan(f.fecha_inicio, f.fecha_fin, primerP.fecha_inicio, primerP.fecha_fin))
-
+        const plantaSolap = (qPlanta.data || []).filter((f) => solapan(f.fecha_inicio, f.fecha_fin, ref.fecha_inicio, ref.fecha_fin))
+        const asesSolap = (qAsesores.data || []).filter((f) => solapan(f.fecha_inicio, f.fecha_fin, ref.fecha_inicio, ref.fecha_fin))
         const totalPlanta = plantaSolap.reduce((s, f) => s + disp(f), 0)
         const totalAsesor = asesSolap.reduce((s, f) => s + disp(f), 0)
-
         if (totalPlanta === 0) {
-          errores.push(`❌ ${productoNombre}: no hay cuota de planta registrada para el período ${primerP.fecha_inicio} → ${primerP.fecha_fin}`)
+          errores.push(`❌ ${nombre}: no hay cuota de planta para el período ${ref.fecha_inicio} → ${ref.fecha_fin}`)
           continue
         }
-
         const despues = totalAsesor + info.totalNuevo
         if (despues > totalPlanta) {
           errores.push(
-            `❌ ${productoNombre}: excedería el disponible de planta.\n` +
+            `❌ ${nombre}: excedería el disponible de planta.\n` +
             `   • Cuota de planta: ${fmt(totalPlanta)} GLS\n` +
             `   • Ya asignado a asesores: ${fmt(totalAsesor)} GLS\n` +
             `   • Quieres asignar ahora: ${fmt(info.totalNuevo)} GLS\n` +
-            `   • Total después: ${fmt(despues)} GLS (sobregiro de ${fmt(despues - totalPlanta)} GLS)`
+            `   • Sobregiro: ${fmt(despues - totalPlanta)} GLS`
           )
         }
       }
-
       if (errores.length > 0) {
         toast.error('No se puede registrar: sobregiro detectado', { duration: 6000 })
         alert(errores.join('\n\n'))
@@ -241,7 +271,7 @@ export default function RegistrarCuota({ onVolver, rol }) {
           fecha_fin: p.fecha_fin,
           tipo_cuota: p.tipo_cuota,
           cantidad: Number(p.cantidad),
-          observaciones: parseInt(p.observaciones),
+          observaciones: parseInt(p.observaciones, 10),
           compensacion: p.compensacion || false,
           id_planta_alterna: p.compensacion ? p.id_planta_alterna : null,
           cantidad_compensada: p.compensacion ? Number(p.cantidad_compensada || 0) : 0,
@@ -267,8 +297,34 @@ export default function RegistrarCuota({ onVolver, rol }) {
     }
   }
 
+  // ── Campo de fecha reutilizable con botón 📅 que abre el picker ──
+  const CampoFecha = ({ label, value, onChange, readOnly, refKey }) => (
+    <div>
+      <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>{label}</label>
+      <div style={{ position: 'relative' }}>
+        <input
+          type="date"
+          className="rc-date"
+          ref={(el) => { dateRefs.current[refKey] = el }}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          readOnly={readOnly}
+          style={{ ...dateInputStyle, backgroundColor: readOnly ? '#f3f4f6' : 'white' }}
+        />
+        <button
+          type="button"
+          title={readOnly ? 'Bloqueado (tipo Diaria)' : 'Abrir calendario'}
+          onClick={() => !readOnly && abrirPicker(refKey)}
+          disabled={readOnly}
+          style={{ ...calendarBtnStyle, cursor: readOnly ? 'not-allowed' : 'pointer', opacity: readOnly ? 0.5 : 1 }}
+        >📅</button>
+      </div>
+    </div>
+  )
+
   return (
     <Card style={{ padding: '30px', maxWidth: '1200px', margin: '0 auto' }}>
+      <style>{ESTILOS_FECHA}</style>
       <h2 style={{ color: '#0033A0', marginBottom: '20px', textAlign: 'center' }}>Registrar Nueva Cuota</h2>
 
       <div style={{ display: 'flex', gap: '10px', marginBottom: '20px', justifyContent: 'center' }}>
@@ -311,16 +367,14 @@ export default function RegistrarCuota({ onVolver, rol }) {
         <>
           <hr style={{ margin: '30px 0', border: 'none', borderTop: '2px solid #e5e7eb' }} />
           <h3 style={{ color: '#0033A0', marginBottom: '20px', textAlign: 'center' }}>
-  {productosForm.length === 1
-    ? 'Producto Agregado (1)'
-    : `Productos Agregados (${productosForm.length})`}
-</h3>
+            {productosForm.length === 1 ? 'Producto Agregado (1)' : `Productos Agregados (${productosForm.length})`}
+          </h3>
 
           {productosForm.map((prod, index) => {
             const resumen = resumenPlanta[index]
             return (
               <div key={index} style={{ background: '#f9fafb', padding: '20px', borderRadius: '8px', marginBottom: '15px', position: 'relative', border: '1px solid #e5e7eb' }}>
-                <h4 style={{ color: '#0033A0', marginBottom: '15px', fontSize: '16px', fontWeight: 'bold', marginTop: 0 }}>Producto N°{index + 1}</h4>
+                <h4 style={{ color: '#0033A0', marginBottom: '15px', fontSize: '16px', fontWeight: 'bold', marginTop: 0, textAlign: 'center' }}>Producto N°{index + 1}</h4>
                 {productosForm.length > 1 && (
                   <button onClick={() => eliminarProducto(index)}
                     style={{ position: 'absolute', top: '10px', right: '10px', background: '#fee2e2', color: '#991b1b', border: 'none', borderRadius: '50%', width: '28px', height: '28px', cursor: 'pointer', fontWeight: 'bold', fontSize: '16px' }}>×</button>
@@ -356,21 +410,22 @@ export default function RegistrarCuota({ onVolver, rol }) {
                       <option value="Bolsa">Bolsa</option><option value="Diaria">Diaria</option><option value="Paquete">Paquete</option>
                     </select>
                   </div>
-                  <div>
-                    <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Fecha Inicio *</label>
-                    <div style={{ position: 'relative' }}>
-                      <input type="date" value={prod.fecha_inicio} onChange={(e) => actualizarProducto(index, 'fecha_inicio', e.target.value)} style={dateInputStyle} />
-                      <span style={calendarIconStyle}>📅</span>
-                    </div>
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Fecha Fin *</label>
-                    <div style={{ position: 'relative' }}>
-                      <input type="date" value={prod.fecha_fin} onChange={(e) => actualizarProducto(index, 'fecha_fin', e.target.value)} readOnly={prod.tipo_cuota === 'Diaria'}
-                        style={{ ...dateInputStyle, backgroundColor: prod.tipo_cuota === 'Diaria' ? '#f3f4f6' : 'white' }} />
-                      <span style={calendarIconStyle}>📅</span>
-                    </div>
-                  </div>
+
+                  <CampoFecha
+                    label="Fecha Inicio *"
+                    value={prod.fecha_inicio}
+                    onChange={(v) => actualizarProducto(index, 'fecha_inicio', v)}
+                    readOnly={false}
+                    refKey={`${index}-ini`}
+                  />
+                  <CampoFecha
+                    label="Fecha Fin *"
+                    value={prod.fecha_fin}
+                    onChange={(v) => actualizarProducto(index, 'fecha_fin', v)}
+                    readOnly={prod.tipo_cuota === 'Diaria'}
+                    refKey={`${index}-fin`}
+                  />
+
                   <div>
                     <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Observaciones *</label>
                     <select value={prod.observaciones} onChange={(e) => actualizarProducto(index, 'observaciones', e.target.value)}
@@ -383,7 +438,6 @@ export default function RegistrarCuota({ onVolver, rol }) {
                   </div>
                 </div>
 
-                {/* ── PANEL DE DISPONIBLE (solo cuota por asesor) ── */}
                 {tipoRegistro === 'asesor' && resumen && resumen.tieneCuotaPlanta && (
                   <div style={{
                     marginTop: '12px', padding: '12px 14px', borderRadius: '8px', fontSize: '13px',
