@@ -22,9 +22,12 @@ const TABS = [
 
 const FILTROS_INICIALES = { planta: '', proveedor: '', grupo: '', estado: '', desde: '', hasta: '', texto: '', chip: '' }
 
+// ✅ Botones de acción con tamaño fijo (32×30) para que quepan 3 por fila
 const btnAccion = (color) => ({
   border: `1px solid ${color}`, background: 'white', color, borderRadius: '6px',
-  padding: '4px 8px', fontSize: '12px', fontWeight: 700, cursor: 'pointer',
+  width: '32px', height: '30px', padding: 0,
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+  fontSize: '13px', fontWeight: 700, cursor: 'pointer', flex: '0 0 auto',
 })
 
 export default function ConsultaRegistros({ onVolver, rol, permisos }) {
@@ -85,7 +88,10 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
   const visibles = aplicarFiltrosCliente(filas, filtros)
   const esBdc = tab === 'bdc'
 
-  const refrescar = () => { cargar(); setModalEditar(null); setModalEditarBdc(null); setModalOtorgar(null); setModalAnular(null); setExpediente(null) }
+  const refrescar = () => {
+    cargar()
+    setModalEditar(null); setModalEditarBdc(null); setModalOtorgar(null); setModalAnular(null); setExpediente(null)
+  }
 
   const acciones = (f) => {
     const anulada = (f.estado || '').toLowerCase().startsWith('cancel')
@@ -117,10 +123,25 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
     { key: 'tipo_cuota', label: 'TIPO', tipo: 'text' },
     { key: 'cantidad', label: 'BASE', tipo: 'num', align: 'right', valor: (f) => fmtGLS(f.cantidad) },
     { key: 'cantidad_reasignada', label: 'REASIG.', tipo: 'num', align: 'right', valor: (f) => fmtGLS(f.cantidad_reasignada) },
-    { key: 'cantidad_adicional', label: 'ADIC.', tipo: 'num', align: 'right', render: (f) => Number(f.cantidad_adicional) > 0 ? <span style={{ background: '#FEF3C7', color: '#92400E', padding: '2px 8px', borderRadius: '999px', fontWeight: 800, fontSize: '11px' }}>{fmtGLS(f.cantidad_adicional)}</span> : '—', valor: (f) => f.cantidad_adicional },
-    { key: 'cantidad_adelanto', label: 'ADEL.', tipo: 'num', align: 'right', render: (f) => Number(f.cantidad_adelanto) > 0 ? <span style={{ background: '#CFFAFE', color: '#155E75', padding: '2px 8px', borderRadius: '999px', fontWeight: 800, fontSize: '11px' }}>{fmtGLS(f.cantidad_adelanto)}</span> : '—', valor: (f) => f.cantidad_adelanto },
+    {
+      key: 'cantidad_adicional', label: 'ADIC.', tipo: 'num', align: 'right',
+      render: (f) => Number(f.cantidad_adicional) > 0
+        ? <span style={{ background: '#FEF3C7', color: '#92400E', padding: '2px 8px', borderRadius: '999px', fontWeight: 800, fontSize: '11px' }}>{fmtGLS(f.cantidad_adicional)}</span>
+        : '—',
+      valor: (f) => f.cantidad_adicional,
+    },
+    {
+      key: 'cantidad_adelanto', label: 'ADEL.', tipo: 'num', align: 'right',
+      render: (f) => Number(f.cantidad_adelanto) > 0
+        ? <span style={{ background: '#CFFAFE', color: '#155E75', padding: '2px 8px', borderRadius: '999px', fontWeight: 800, fontSize: '11px' }}>{fmtGLS(f.cantidad_adelanto)}</span>
+        : '—',
+      valor: (f) => f.cantidad_adelanto,
+    },
     { key: 'disponible', label: 'DISPONIBLE', tipo: 'num', align: 'right', render: (f) => <strong style={{ color: '#0033A0' }}>{fmtGLS(calcularDisponible(f))}</strong>, valor: (f) => calcularDisponible(f) },
-    { key: 'estado', label: 'ESTADO', tipo: 'text', render: (f) => { const b = badgeEstado(f.estado); return <span style={{ background: b.bg, color: b.color, padding: '3px 9px', borderRadius: '999px', fontSize: '11px', fontWeight: 800 }}>{b.texto}</span> } },
+    {
+      key: 'estado', label: 'ESTADO', tipo: 'text',
+      render: (f) => { const b = badgeEstado(f.estado); return <span style={{ background: b.bg, color: b.color, padding: '3px 9px', borderRadius: '999px', fontSize: '11px', fontWeight: 800 }}>{b.texto}</span> },
+    },
   ] : [
     { key: 'periodo', label: 'PERÍODO', tipo: 'fecha', valor: (f) => f.fecha_inicio, render: (f) => `${fmtFecha(f.fecha_inicio)} → ${fmtFecha(f.fecha_fin)}` },
     { key: 'planta_nombre', label: 'PLANTA', tipo: 'text' },
@@ -130,7 +151,10 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
     { key: 'dias_operativos', label: 'DÍAS OP', tipo: 'num', align: 'right' },
     { key: 'bdc', label: 'BDC', tipo: 'num', align: 'right', valor: (f) => fmtGLS(f.bdc) },
     { key: 'bdo', label: 'BDO', tipo: 'num', align: 'right', render: (f) => <strong style={{ color: '#7C3AED' }}>{fmtGLS(f.bdo)}</strong>, valor: (f) => f.bdo },
-    { key: 'estado', label: 'ESTADO', tipo: 'text', render: (f) => { const b = badgeEstado(f.estado); return <span style={{ background: b.bg, color: b.color, padding: '3px 9px', borderRadius: '999px', fontSize: '11px', fontWeight: 800 }}>{b.texto}</span> } },
+    {
+      key: 'estado', label: 'ESTADO', tipo: 'text',
+      render: (f) => { const b = badgeEstado(f.estado); return <span style={{ background: b.bg, color: b.color, padding: '3px 9px', borderRadius: '999px', fontSize: '11px', fontWeight: 800 }}>{b.texto}</span> },
+    },
   ]
 
   return (

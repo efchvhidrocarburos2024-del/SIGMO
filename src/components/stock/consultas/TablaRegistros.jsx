@@ -57,7 +57,8 @@ export default function TablaRegistros({ columnas, filas, cargando, vacioTexto, 
                   {c.label}{c.tipo ? (orden.key === c.key ? (orden.dir === 1 ? ' ▲' : ' ▼') : ' ⇅') : ''}
                 </th>
               ))}
-              <th style={{ ...thS, textAlign: 'center' }}>ACCIONES</th>
+              {/* ✅ Columna de acciones con ancho fijo para 3 botones por fila */}
+              <th style={{ ...thS, textAlign: 'center', width: '128px', minWidth: '128px' }}>ACCIONES</th>
             </tr>
           </thead>
           <tbody>
@@ -68,8 +69,12 @@ export default function TablaRegistros({ columnas, filas, cargando, vacioTexto, 
                     {typeof c.render === 'function' ? c.render(f) : (c.valor ? valorDe(c, f) : f[c.key])}
                   </td>
                 ))}
-                <td style={{ ...tdS, textAlign: 'center' }}>
-                  <div style={{ display: 'inline-flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'center' }}>
+                {/* ✅ Contenedor de 112px → caben exactamente 3 botones (32px c/u + 2 gaps de 6px) */}
+                <td style={{ ...tdS, textAlign: 'center', width: '128px', minWidth: '128px' }}>
+                  <div style={{
+                    display: 'flex', flexWrap: 'wrap', gap: '6px', justifyContent: 'center',
+                    width: '112px', margin: '0 auto',
+                  }}>
                     {typeof renderAcciones === 'function' ? renderAcciones(f) : null}
                   </div>
                 </td>
