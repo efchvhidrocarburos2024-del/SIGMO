@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
-import { supabase } from '../../supabase'
-import { obtenerAdelantosPendientes, fmtGLS } from '../../utils/stock'
+import { supabase } from '../../../supabase'
+import { obtenerAdelantosPendientes, fmtGLS } from '../../../utils/stock'
 
 export default function AvisoAdelantosPendientes({ idPlanta, fechaInicio, fechaFin, onDescontar }) {
   const [adelantos, setAdelantos] = useState([])
