@@ -72,16 +72,20 @@ export const CATALOGO_PERMISOS = [
       { key: 'respaldos', label: 'Panel de Respaldos', desc: 'Respaldos y restauración de datos.', sensible: true },
     ],
   },
-  {
-    modulo: 'Control de Stock',
-    icono: '📊',
-    permisos: [
-      { key: 'mod_stock', label: 'Acceso al módulo Stock', desc: 'Abre la tarjeta y el menú de Control de Stock.' },
-      { key: 'registrar_stock', label: 'Registrar Cuota / BDC', desc: 'Crear cuotas por planta/asesor y registros BDC.' },
-      { key: 'solicitar_stock', label: 'Solicitar / Ceder', desc: 'Solicitar más cuota o ceder parte a otro asesor.' },
-      { key: 'reasignar_stock', label: 'Reasignar Cuota', desc: 'Mover galones entre asesores sin aprobación.', sensible: true },
-    ],
-  },
+{
+  modulo: 'Control de Stock',
+  icono: '📊',
+  permisos: [
+    { key: 'mod_stock', label: 'Acceso al módulo Stock', desc: 'Abre la tarjeta y el menú de Control de Stock.' },
+    { key: 'consultar_stock', label: 'Consultar y Editar registros', desc: 'Pantalla de consulta, edición y expediente de cuotas/BDC.' },
+    { key: 'registrar_stock', label: 'Registrar Cuota / BDC', desc: 'Crear cuotas por planta/asesor y registros BDC.' },
+    { key: 'editar_stock', label: 'Editar registros existentes', desc: 'Modificar cantidades, fechas y compensaciones.' },
+    { key: 'otorgar_stock', label: 'Otorgar Adicional / Adelanto', desc: 'Aplicar y anular otorgamientos del proveedor.', sensible: true },
+    { key: 'solicitar_stock', label: 'Solicitar / Ceder', desc: 'Solicitar más cuota o ceder parte a otro asesor.' },
+    { key: 'reasignar_stock', label: 'Reasignar Cuota', desc: 'Mover galones entre asesores sin aprobación.', sensible: true },
+    { key: 'anular_stock', label: 'Anular registros', desc: 'Soft-delete de cuotas y BDC con motivo.', sensible: true },
+  ],
+},
   {
     modulo: 'Precios, Topes y Cotización',
     icono: '💰',
