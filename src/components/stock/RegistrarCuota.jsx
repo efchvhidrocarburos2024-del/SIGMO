@@ -310,7 +310,11 @@ export default function RegistrarCuota({ onVolver, rol }) {
       {camposObligatoriosCompletos ? (
         <>
           <hr style={{ margin: '30px 0', border: 'none', borderTop: '2px solid #e5e7eb' }} />
-          <h3 style={{ color: '#0033A0', marginBottom: '20px', textAlign: 'center' }}>Producto N°{productosForm.length}</h3>
+          <h3 style={{ color: '#0033A0', marginBottom: '20px', textAlign: 'center' }}>
+  {productosForm.length === 1
+    ? 'Producto Agregado (1)'
+    : `Productos Agregados (${productosForm.length})`}
+</h3>
 
           {productosForm.map((prod, index) => {
             const resumen = resumenPlanta[index]
