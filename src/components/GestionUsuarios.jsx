@@ -2,8 +2,8 @@ import { useState, useEffect } from 'react'
 import { supabase } from '../supabase'
 import toast from 'react-hot-toast'
 import { Card, Input, Select, Boton } from './ui'
+import { CATALOGO_PERMISOS } from '../utils/permisos'
 
-// ✅ Publishable key (nuevo sistema) — se usa como apikey y anon key
 const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY
 const SUPABASE_FUNCTIONS_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1`
 
@@ -20,6 +20,8 @@ export default function GestionUsuarios({ setPantalla }) {
   const [formRol, setFormRol] = useState('')
   const [formPlanta, setFormPlanta] = useState('')
   const [formActivo, setFormActivo] = useState(true)
+  const [formPermisos, setFormPermisos] = useState([])
+  const [permisosAbierto, setPermisosAbierto] = useState(false)
 
   const [modalCrearAbierto, setModalCrearAbierto] = useState(false)
   const [nuevoNombre, setNuevoNombre] = useState('')
@@ -31,20 +33,14 @@ export default function GestionUsuarios({ setPantalla }) {
 
   const [guardando, setGuardando] = useState(false)
 
-  useEffect(() => {
-    cargarDatos()
-  }, [])
+  useEffect(() => { cargarDatos() }, [])
 
   async function cargarDatos() {
     setCargando(true)
-    
     const { data: usrs, error: errUsrs } = await supabase
       .from('usuarios')
       .select(`
-        id_usuario,
-        email,
-        nombre_completo,
-        activo,
+        id_usuario, email, nombre_completo, activo, permisos,
         roles ( id_rol, codigo, nombre ),
         plantas ( id_planta, nombre )
       `)
@@ -53,16 +49,10 @@ export default function GestionUsuarios({ setPantalla }) {
     const { data: rls } = await supabase.from('roles').select('*').order('nombre')
     const { data: plnts } = await supabase.from('plantas').select('*').eq('activo', true).order('nombre')
 
-    if (errUsrs) {
-      toast.error('Error al cargar usuarios')
-      console.error(errUsrs)
-    } else {
-      setUsuarios(usrs || [])
-    }
-    
+    if (errUsrs) { toast.error('Error al cargar usuarios'); console.error(errUsrs) }
+    else setUsuarios(usrs || [])
     if (rls) setRoles(rls)
     if (plnts) setPlantas(plnts)
-    
     setCargando(false)
   }
 
@@ -71,18 +61,26 @@ export default function GestionUsuarios({ setPantalla }) {
     setFormRol(String(usuario.roles?.id_rol || ''))
     setFormPlanta(String(usuario.plantas?.id_planta || ''))
     setFormActivo(usuario.activo !== false)
+    setFormPermisos(Array.isArray(usuario.permisos) ? [...usuario.permisos] : [])
+    setPermisosAbierto(false)
     setModalEditarAbierto(true)
   }
 
   const cerrarModalEditar = () => {
     setModalEditarAbierto(false)
     setUsuarioEditando(null)
+    setFormPermisos([])
+    setPermisosAbierto(false)
+  }
+
+  const togglePermiso = (key) => {
+    setFormPermisos(prev => prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key])
   }
 
   async function guardarCambiosEdicion(e) {
     e.preventDefault()
     if (!formRol) return toast.error('Debes seleccionar un rol')
-    
+
     setGuardando(true)
     try {
       const idRolParsed = isNaN(Number(formRol)) ? formRol : Number(formRol)
@@ -93,7 +91,8 @@ export default function GestionUsuarios({ setPantalla }) {
         .update({
           id_rol: idRolParsed,
           id_planta: idPlantaParsed,
-          activo: formActivo
+          activo: formActivo,
+          permisos: formPermisos,
         })
         .eq('id_usuario', usuarioEditando.id_usuario)
         .select()
@@ -101,7 +100,7 @@ export default function GestionUsuarios({ setPantalla }) {
       if (error) throw error
       if (!data || data.length === 0) throw new Error('No se pudo actualizar. Revisa las políticas RLS en Supabase.')
 
-      toast.success('Usuario actualizado correctamente')
+      toast.success('Usuario y permisos actualizados correctamente')
       cerrarModalEditar()
       await cargarDatos()
     } catch (error) {
@@ -113,47 +112,26 @@ export default function GestionUsuarios({ setPantalla }) {
 
   const cerrarModalCrear = () => {
     setModalCrearAbierto(false)
-    setNuevoNombre('')
-    setNuevoEmail('')
-    setNuevaPassword('')
-    setNuevoRol('')
-    setNuevaPlanta('')
+    setNuevoNombre(''); setNuevoEmail(''); setNuevaPassword(''); setNuevoRol(''); setNuevaPlanta('')
   }
 
   async function crearUsuario(e) {
     e.preventDefault()
-    if (!nuevoNombre || !nuevoEmail || !nuevaPassword || !nuevoRol) {
-      return toast.error('Completa los campos requeridos')
-    }
-    if (nuevaPassword.length < 6) {
-      return toast.error('La contraseña debe tener al menos 6 caracteres')
-    }
-
-    if (!SUPABASE_PUBLISHABLE_KEY) {
-      console.error('❌ No hay publishable key configurada')
-      return toast.error('Error de configuración. Revisa VITE_SUPABASE_ANON_KEY.')
-    }
+    if (!nuevoNombre || !nuevoEmail || !nuevaPassword || !nuevoRol) return toast.error('Completa los campos requeridos')
+    if (nuevaPassword.length < 6) return toast.error('La contraseña debe tener al menos 6 caracteres')
+    if (!SUPABASE_PUBLISHABLE_KEY) return toast.error('Error de configuración. Revisa VITE_SUPABASE_ANON_KEY.')
 
     setCreando(true)
     try {
-      console.log('🔵 PASO 1: Obteniendo sesión actual...')
-      
       const { data: { session }, error: errorSesion } = await supabase.auth.getSession()
-      
-      if (errorSesion || !session || !session.access_token) {
-        console.error('❌ Sin sesión válida:', errorSesion)
-        throw new Error('Tu sesión expiró. Cierra sesión e ingresa de nuevo.')
-      }
+      if (errorSesion || !session || !session.access_token) throw new Error('Tu sesión expiró. Cierra sesión e ingresa de nuevo.')
 
-      console.log('✅ PASO 2: Token obtenido, longitud:', session.access_token.length)
-
-      // ✅ Headers correctos para el NUEVO sistema de keys
       const response = await fetch(`${SUPABASE_FUNCTIONS_URL}/crear-usuario`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${session.access_token}`,
-          'apikey': SUPABASE_PUBLISHABLE_KEY  // ✅ Publishable key
+          'apikey': SUPABASE_PUBLISHABLE_KEY,
         },
         body: JSON.stringify({
           nombre_completo: nuevoNombre,
@@ -161,26 +139,18 @@ export default function GestionUsuarios({ setPantalla }) {
           password: nuevaPassword,
           id_rol: isNaN(Number(nuevoRol)) ? nuevoRol : Number(nuevoRol),
           id_planta: nuevaPlanta ? (isNaN(Number(nuevaPlanta)) ? nuevaPlanta : Number(nuevaPlanta)) : null,
-          activo: true
-        })
+          activo: true,
+        }),
       })
-
-      console.log('📥 PASO 3: Status:', response.status)
-      
       const result = await response.json()
-      console.log('📦 Body:', result)
-
-      if (!response.ok) {
-        throw new Error(result.error || `Error HTTP ${response.status}`)
-      }
-
+      if (!response.ok) throw new Error(result.error || `Error HTTP ${response.status}`)
       if (result.error) throw new Error(result.error)
 
       toast.success('Usuario creado exitosamente')
       cerrarModalCrear()
       await cargarDatos()
     } catch (error) {
-      console.error('❌ ERROR FINAL:', error)
+      console.error(error)
       toast.error('Error: ' + error.message)
     } finally {
       setCreando(false)
@@ -192,7 +162,6 @@ export default function GestionUsuarios({ setPantalla }) {
 
   return (
     <div style={{ minHeight: '100vh', backgroundColor: 'var(--gray-bg)', display: 'flex', flexDirection: 'column' }}>
-      
       <header style={{ padding: '20px 40px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: 'white', boxShadow: '0 2px 4px rgba(0,0,0,0.05)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
           <button onClick={() => setPantalla('catalogos')} style={btnHeaderStyle}>← Volver a Catálogos</button>
@@ -201,11 +170,10 @@ export default function GestionUsuarios({ setPantalla }) {
       </header>
 
       <main style={{ flex: 1, padding: '40px 20px', maxWidth: '1100px', margin: '0 auto', width: '100%' }}>
-        
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
           <div>
             <h2 style={{ color: 'var(--text-dark)', fontSize: '22px', margin: 0 }}>Directorio de Usuarios</h2>
-            <p style={{ color: 'var(--text-light)', margin: '5px 0 0 0', fontSize: '14px' }}>Administra los roles y accesos al sistema SIGMO.</p>
+            <p style={{ color: 'var(--text-light)', margin: '5px 0 0 0', fontSize: '14px' }}>Administra los roles, permisos y accesos al sistema SIGMO.</p>
           </div>
           <div style={{ display: 'flex', gap: '10px' }}>
             <Boton variante="outline" onClick={cargarDatos}>🔄 Refrescar</Boton>
@@ -226,6 +194,7 @@ export default function GestionUsuarios({ setPantalla }) {
                     <th style={{ padding: '15px' }}>USUARIO (NOMBRE / EMAIL)</th>
                     <th style={{ padding: '15px' }}>ROL</th>
                     <th style={{ padding: '15px' }}>PLANTA / TERMINAL</th>
+                    <th style={{ padding: '15px' }}>PERMISOS EXTRA</th>
                     <th style={{ padding: '15px' }}>ESTADO</th>
                     <th style={{ padding: '15px', textAlign: 'center' }}>ACCIONES</th>
                   </tr>
@@ -242,14 +211,21 @@ export default function GestionUsuarios({ setPantalla }) {
                           {u.roles?.codigo || 'SIN ROL'}
                         </span>
                       </td>
-                      <td style={{ padding: '15px', color: 'var(--text-light)' }}>
-                        {u.plantas?.nombre || '-'}
+                      <td style={{ padding: '15px', color: 'var(--text-light)' }}>{u.plantas?.nombre || '-'}</td>
+                      <td style={{ padding: '15px' }}>
+                        {Array.isArray(u.permisos) && u.permisos.length > 0 ? (
+                          <span style={{ padding: '4px 10px', backgroundColor: '#f3e8ff', color: '#7e22ce', borderRadius: '12px', fontSize: '12px', fontWeight: 'bold' }}>
+                            +{u.permisos.length}
+                          </span>
+                        ) : (
+                          <span style={{ color: 'var(--text-light)', fontSize: '12px' }}>—</span>
+                        )}
                       </td>
                       <td style={{ padding: '15px' }}>
-                        <span style={{ 
+                        <span style={{
                           padding: '4px 8px', borderRadius: '12px', fontSize: '11px', fontWeight: 'bold',
                           backgroundColor: u.activo !== false ? '#DCFCE7' : '#FEE2E2',
-                          color: u.activo !== false ? '#166534' : '#991B1B'
+                          color: u.activo !== false ? '#166534' : '#991B1B',
                         }}>
                           {u.activo !== false ? 'Activo' : 'Inactivo'}
                         </span>
@@ -266,36 +242,29 @@ export default function GestionUsuarios({ setPantalla }) {
         </Card>
       </main>
 
-      {/* MODAL: EDITAR USUARIO */}
+      {/* MODAL: EDITAR USUARIO + CHECKLIST DE PERMISOS */}
       {modalEditarAbierto && (
         <div className="modal-overlay" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000 }}>
-          <div style={{ backgroundColor: 'white', padding: '30px', borderRadius: '12px', width: '90%', maxWidth: '450px', boxShadow: '0 10px 25px rgba(0,0,0,0.1)' }}>
+          <div style={{ backgroundColor: 'white', padding: '30px', borderRadius: '12px', width: '90%', maxWidth: '560px', maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 10px 25px rgba(0,0,0,0.1)' }}>
             <h3 style={{ margin: '0 0 5px 0', color: 'var(--text-dark)', fontSize: '20px' }}>Editar Usuario</h3>
             <p style={{ margin: '0 0 20px 0', color: 'var(--text-light)', fontSize: '14px' }}>{usuarioEditando?.email}</p>
-            
+
             <form onSubmit={guardarCambiosEdicion} style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
-              
-              <Select 
-                label="Rol del Usuario" 
-                value={formRol} 
-                onChange={(e) => setFormRol(e.target.value)} 
-                required 
-                options={[
-                  { value: '', label: 'Seleccione...' }, 
-                  ...roles.map(r => ({ value: String(r.id_rol), label: r.nombre }))
-                ]} 
+              <Select
+                label="Rol del Usuario"
+                value={formRol}
+                onChange={(e) => setFormRol(e.target.value)}
+                required
+                options={[{ value: '', label: 'Seleccione...' }, ...roles.map(r => ({ value: String(r.id_rol), label: r.nombre }))]}
               />
-              
+
               {rolEdicionCodigo === 'admin_planta' && (
-                <Select 
-                  label="Planta Asignada (Requerido)" 
-                  value={formPlanta} 
-                  onChange={(e) => setFormPlanta(e.target.value)} 
-                  required 
-                  options={[
-                    { value: '', label: 'Seleccione...' }, 
-                    ...plantas.map(p => ({ value: String(p.id_planta), label: p.nombre }))
-                  ]} 
+                <Select
+                  label="Planta Asignada (Requerido)"
+                  value={formPlanta}
+                  onChange={(e) => setFormPlanta(e.target.value)}
+                  required
+                  options={[{ value: '', label: 'Seleccione...' }, ...plantas.map(p => ({ value: String(p.id_planta), label: p.nombre }))]}
                 />
               )}
 
@@ -304,7 +273,53 @@ export default function GestionUsuarios({ setPantalla }) {
                 <label htmlFor="editActivo" style={{ fontSize: '14px', fontWeight: 'bold', color: 'var(--text-dark)', cursor: 'pointer' }}>Usuario Activo</label>
               </div>
 
-              <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>
+              {/* ── Checklist de permisos adicionales ── */}
+              <div style={{ border: '1px solid #e5e7eb', borderRadius: '10px', overflow: 'hidden' }}>
+                <button
+                  type="button"
+                  onClick={() => setPermisosAbierto(v => !v)}
+                  style={{
+                    width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                    background: '#f9fafb', border: 'none', padding: '12px 14px', cursor: 'pointer',
+                    fontSize: '14px', fontWeight: 'bold', color: 'var(--text-dark)',
+                  }}
+                >
+                  <span>🔐 Permisos adicionales de acceso ({formPermisos.length})</span>
+                  <span>{permisosAbierto ? '▲' : '▼'}</span>
+                </button>
+
+                {permisosAbierto && (
+                  <div style={{ padding: '14px', maxHeight: '300px', overflowY: 'auto', background: 'white' }}>
+                    <p style={{ margin: '0 0 12px 0', fontSize: '12px', color: '#6b7280', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '6px', padding: '8px' }}>
+                      Estos permisos se <strong>suman</strong> a los que ya otorga el rol. Desmarcar no quita accesos heredados del rol.
+                    </p>
+                    {CATALOGO_PERMISOS.map(grupo => (
+                      <div key={grupo.modulo} style={{ marginBottom: '14px' }}>
+                        <div style={{ fontSize: '13px', fontWeight: 'bold', color: '#0033A0', marginBottom: '6px' }}>
+                          {grupo.icono} {grupo.modulo}
+                        </div>
+                        {grupo.permisos.map(p => (
+                          <label key={p.key} style={{ display: 'flex', gap: '8px', alignItems: 'flex-start', fontSize: '13px', marginTop: '6px', cursor: 'pointer' }}>
+                            <input
+                              type="checkbox"
+                              checked={formPermisos.includes(p.key)}
+                              onChange={() => togglePermiso(p.key)}
+                              style={{ marginTop: '2px', width: '15px', height: '15px', cursor: 'pointer' }}
+                            />
+                            <span>
+                              <strong>{p.label}</strong>
+                              {p.sensible && <span style={{ color: '#b91c1c', fontSize: '11px', fontWeight: 'bold' }}> (sensible)</span>}
+                              <div style={{ color: '#6b7280', fontSize: '11px' }}>{p.desc}</div>
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
                 <Boton variante="outline" onClick={cerrarModalEditar} style={{ flex: 1 }} disabled={guardando}>Cancelar</Boton>
                 <Boton tipo="submit" variante="primary" style={{ flex: 2 }} disabled={guardando}>{guardando ? 'Guardando...' : 'Guardar Cambios'}</Boton>
               </div>
@@ -318,46 +333,26 @@ export default function GestionUsuarios({ setPantalla }) {
         <div className="modal-overlay" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000 }}>
           <div style={{ backgroundColor: 'white', padding: '30px', borderRadius: '12px', width: '90%', maxWidth: '450px', boxShadow: '0 10px 25px rgba(0,0,0,0.1)' }}>
             <h3 style={{ margin: '0 0 20px 0', color: 'var(--text-dark)', fontSize: '20px' }}>Crear Nuevo Usuario</h3>
-            
             <form onSubmit={crearUsuario} style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
-              
-              <Input 
-                label="Nombre Completo" 
-                type="text" 
-                value={nuevoNombre} 
-                onChange={(e) => setNuevoNombre(e.target.value)} 
-                placeholder="Ej. Luis Vilca" 
-                required 
-              />
-
+              <Input label="Nombre Completo" type="text" value={nuevoNombre} onChange={(e) => setNuevoNombre(e.target.value)} placeholder="Ej. Luis Vilca" required />
               <Input label="Correo Electrónico" type="email" value={nuevoEmail} onChange={(e) => setNuevoEmail(e.target.value)} placeholder="ejemplo@petroamerica.com.pe" required />
-              
               <Input label="Contraseña Temporal" type="text" value={nuevaPassword} onChange={(e) => setNuevaPassword(e.target.value)} placeholder="Mínimo 6 caracteres" required />
-              
-              <Select 
-                label="Rol del Usuario" 
-                value={nuevoRol} 
-                onChange={(e) => setNuevoRol(e.target.value)} 
-                required 
-                options={[
-                  { value: '', label: 'Seleccione un rol...' }, 
-                  ...roles.map(r => ({ value: String(r.id_rol), label: r.nombre }))
-                ]} 
+              <Select
+                label="Rol del Usuario"
+                value={nuevoRol}
+                onChange={(e) => setNuevoRol(e.target.value)}
+                required
+                options={[{ value: '', label: 'Seleccione un rol...' }, ...roles.map(r => ({ value: String(r.id_rol), label: r.nombre }))]}
               />
-              
               {rolCreacionCodigo === 'admin_planta' && (
-                <Select 
-                  label="Planta Asignada (Requerido)" 
-                  value={nuevaPlanta} 
-                  onChange={(e) => setNuevaPlanta(e.target.value)} 
-                  required 
-                  options={[
-                    { value: '', label: 'Seleccione una planta...' }, 
-                    ...plantas.map(p => ({ value: String(p.id_planta), label: p.nombre }))
-                  ]} 
+                <Select
+                  label="Planta Asignada (Requerido)"
+                  value={nuevaPlanta}
+                  onChange={(e) => setNuevaPlanta(e.target.value)}
+                  required
+                  options={[{ value: '', label: 'Seleccione una planta...' }, ...plantas.map(p => ({ value: String(p.id_planta), label: p.nombre }))]}
                 />
               )}
-
               <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>
                 <Boton variante="outline" onClick={cerrarModalCrear} style={{ flex: 1 }} disabled={creando}>Cancelar</Boton>
                 <Boton tipo="submit" variante="success" style={{ flex: 2 }} disabled={creando}>{creando ? 'Creando...' : 'Crear Usuario'}</Boton>

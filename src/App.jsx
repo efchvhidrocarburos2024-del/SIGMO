@@ -230,7 +230,7 @@ function App() {
 
       <ErrorBoundary key={pantallaAccesible || 'lobby'}>
         <Suspense fallback={<CargandoModulo />}>
-          {pantallaAccesible === '' && <LobbyModulos sesion={sesion} cerrarSesion={cerrarSesion} setPantalla={setPantalla} rol={rol} />}
+          {pantallaAccesible === '' && <LobbyModulos sesion={sesion} cerrarSesion={cerrarSesion} setPantalla={setPantalla} rol={rol} permisos={permisos} />}
           {pantallaAccesible === 'precintos_menu' && <MenuPrecintos setPantalla={setPantalla} rol={rol} permisos={permisos} />}
           {pantallaAccesible === 'repositorio' && <RepositorioDocumental setPantalla={setPantalla} rol={rol} />}
           {pantallaAccesible === 'catalogos' && <GestionCatalogos setPantalla={setPantalla} />}

@@ -9,13 +9,12 @@ export const ROLES = {
   ANALISTA_OPERACIONES: 'analista_operaciones',
   ASESOR_COMERCIAL: 'asesor_comercial',
   ANALISTA_COMERCIAL: 'analista_comercial',
-  JEFE_COMERCIAL: 'jefe_comercial',        // ← NUEVO
+  JEFE_COMERCIAL: 'jefe_comercial',
   AUDITOR: 'auditor',
   JEFE_PROYECTO: 'jefe_proyecto',
   JEFE_PRICING: 'jefe_pricing',
 };
 
-// Acceso a los módulos del Lobby principal
 export const ACCESO_LOBBY = {
   PRECINTOS: [
     ROLES.ADMIN_SISTEMA, ROLES.ADMIN_PLANTA, ROLES.JEFE_OPERACIONES,
@@ -31,14 +30,13 @@ export const ACCESO_LOBBY = {
     ROLES.ANALISTA_OPERACIONES, ROLES.ANALISTA_COMERCIAL, ROLES.JEFE_PRICING,
     ROLES.ASESOR_COMERCIAL, ROLES.AUDITOR,
   ],
-STOCK: [
-  ROLES.ADMIN_SISTEMA, ROLES.ADMIN_PLANTA, ROLES.JEFE_OPERACIONES,
-  ROLES.ANALISTA_OPERACIONES, ROLES.ASESOR_COMERCIAL, ROLES.ANALISTA_COMERCIAL,
-  ROLES.JEFE_COMERCIAL, ROLES.JEFE_PRICING, ROLES.AUDITOR,   // ← JEFE_COMERCIAL agregado
-],
+  STOCK: [
+    ROLES.ADMIN_SISTEMA, ROLES.ADMIN_PLANTA, ROLES.JEFE_OPERACIONES,
+    ROLES.ANALISTA_OPERACIONES, ROLES.ASESOR_COMERCIAL, ROLES.ANALISTA_COMERCIAL,
+    ROLES.JEFE_COMERCIAL, ROLES.JEFE_PRICING, ROLES.AUDITOR,
+  ],
 };
 
-// Acceso interno al módulo de precintos
 export const PERMISOS_PRECINTOS = {
   LOTES: [ROLES.ADMIN_SISTEMA, ROLES.ANALISTA_OPERACIONES, ROLES.JEFE_OPERACIONES, ROLES.JEFE_PROYECTO],
   VIAJES: [ROLES.ADMIN_SISTEMA, ROLES.ADMIN_PLANTA],
@@ -53,14 +51,68 @@ export const PERMISOS_PRECINTOS = {
   RESPALDOS: [ROLES.ADMIN_SISTEMA],
 };
 
-// Mapa de pantalla → roles/permiso que la pueden ver
+// ============================================================
+// CATÁLOGO DE PERMISOS ADICIONALES (para el checklist de edición)
+// modelo ADITIVO: se suman al rol, nunca lo restringen
+// ============================================================
+export const CATALOGO_PERMISOS = [
+  {
+    modulo: 'Gestión de Precintos',
+    icono: '📦',
+    permisos: [
+      { key: 'mod_precintos', label: 'Acceso al módulo Precintos', desc: 'Abre la tarjeta y el menú del módulo en el Lobby.' },
+      { key: 'lotes', label: 'Registro de Lotes', desc: 'Pantalla de registro de lotes de precintos.' },
+      { key: 'viajes', label: 'Viajes y Excepciones', desc: 'Registro de viajes y gestión de excepciones.' },
+      { key: 'precintos', label: 'Listado de Precintos', desc: 'Consulta del inventario de precintos.' },
+      { key: 'dashboard', label: 'Dashboard y Reportes', desc: 'Tableros y reportes del módulo.' },
+      { key: 'conciliacion', label: 'Conciliación', desc: 'Pantalla de conciliación de precintos.' },
+      { key: 'proyeccion', label: 'Proyección de Demanda', desc: 'Pantalla de proyección de demanda.' },
+      { key: 'bitacora', label: 'Bitácora', desc: 'Registro de eventos y auditoría operativa.' },
+      { key: 'plantas', label: 'Gestión de Plantas', desc: 'Crear/editar plantas y terminales.', sensible: true },
+      { key: 'respaldos', label: 'Panel de Respaldos', desc: 'Respaldos y restauración de datos.', sensible: true },
+    ],
+  },
+  {
+    modulo: 'Control de Stock',
+    icono: '📊',
+    permisos: [
+      { key: 'mod_stock', label: 'Acceso al módulo Stock', desc: 'Abre la tarjeta y el menú de Control de Stock.' },
+      { key: 'registrar_stock', label: 'Registrar Cuota / BDC', desc: 'Crear cuotas por planta/asesor y registros BDC.' },
+      { key: 'solicitar_stock', label: 'Solicitar / Ceder', desc: 'Solicitar más cuota o ceder parte a otro asesor.' },
+      { key: 'reasignar_stock', label: 'Reasignar Cuota', desc: 'Mover galones entre asesores sin aprobación.', sensible: true },
+    ],
+  },
+  {
+    modulo: 'Precios, Topes y Cotización',
+    icono: '💰',
+    permisos: [
+      { key: 'mod_precios', label: 'Acceso al módulo Precios', desc: 'Listas de precios, topes y cotizaciones.' },
+    ],
+  },
+  {
+    modulo: 'Repositorio Documental',
+    icono: '📁',
+    permisos: [
+      { key: 'mod_repositorio', label: 'Acceso al Repositorio', desc: 'Archivos técnicos y operativos por categoría.' },
+    ],
+  },
+  {
+    modulo: 'Catálogos Maestros',
+    icono: '⚙️',
+    permisos: [
+      { key: 'mod_catalogos', label: 'Acceso a Catálogos', desc: 'Proveedores, productos y plantas.', sensible: true },
+      { key: 'mod_usuarios', label: 'Administrar Usuarios', desc: 'Crear/editar usuarios y sus permisos.', sensible: true },
+    ],
+  },
+];
+
 const PANTALLAS_ACCESO = {
-  precintos_menu:     { roles: ACCESO_LOBBY.PRECINTOS },
-  repositorio:        { roles: ACCESO_LOBBY.REPOSITORIO },
-  catalogos:          { roles: ACCESO_LOBBY.CATALOGOS },
-  usuarios:           { roles: ACCESO_LOBBY.CATALOGOS },
-  precios_menu:       { roles: ACCESO_LOBBY.PRECIOS },
-  stock_menu:         { roles: ACCESO_LOBBY.STOCK },
+  precintos_menu:     { roles: ACCESO_LOBBY.PRECINTOS,   permiso: 'mod_precintos' },
+  repositorio:        { roles: ACCESO_LOBBY.REPOSITORIO, permiso: 'mod_repositorio' },
+  catalogos:          { roles: ACCESO_LOBBY.CATALOGOS,   permiso: 'mod_catalogos' },
+  usuarios:           { roles: ACCESO_LOBBY.CATALOGOS,   permiso: 'mod_usuarios' },
+  precios_menu:       { roles: ACCESO_LOBBY.PRECIOS,     permiso: 'mod_precios' },
+  stock_menu:         { roles: ACCESO_LOBBY.STOCK,       permiso: 'mod_stock' },
   'cambiar-password': { roles: [] },
   lotes:              { roles: PERMISOS_PRECINTOS.LOTES,        permiso: 'lotes' },
   admin:              { roles: PERMISOS_PRECINTOS.VIAJES,       permiso: 'viajes' },
@@ -75,14 +127,12 @@ const PANTALLAS_ACCESO = {
   respaldos:          { roles: PERMISOS_PRECINTOS.RESPALDOS,    permiso: 'respaldos' },
 };
 
-// Pantallas que muestran la barra de navegación interna del módulo Precintos
 export const PANTALLAS_CON_NAVBAR = [
   'lotes', 'admin', 'excepciones', 'precintos', 'dashboard',
   'reportes', 'bitacora', 'conciliacion', 'proyeccion',
   'cambiar-password', 'plantas', 'respaldos',
 ];
 
-/** Verifica si un rol+permisos puede acceder a una pantalla concreta */
 export const puedeAccederPantalla = (pantalla, rol, permisos = []) => {
   if (!pantalla) return true;
   const config = PANTALLAS_ACCESO[pantalla];
@@ -93,7 +143,6 @@ export const puedeAccederPantalla = (pantalla, rol, permisos = []) => {
   return false;
 };
 
-/** Verifica permiso por rol O por permiso extra */
 export const tienePermiso = (rol, permisos, rolesPermitidos, permisoExtra = '') => {
   if (rolesPermitidos.includes(rol)) return true;
   if (permisoExtra && permisos.includes(permisoExtra)) return true;
