@@ -4,6 +4,14 @@ import toast from 'react-hot-toast'
 import { Card, Boton } from '../ui'
 import AvisoAdelantosPendientes from './consultas/AvisoAdelantosPendientes'
 
+const fmt = (n) => new Intl.NumberFormat('es-PE', { maximumFractionDigits: 2 }).format(Number(n || 0))
+
+// ── Detección de solape de períodos ─────────────────────────
+const solapan = (aIni, aFin, bIni, bFin) => {
+  if (!aIni || !aFin || !bIni || !bFin) return false
+  return new Date(aIni) <= new Date(bFin) && new Date(aFin) >= new Date(bIni)
+}
+
 export default function RegistrarCuota({ onVolver, rol }) {
   const [tipoRegistro, setTipoRegistro] = useState('planta')
   const [plantas, setPlantas] = useState([])
@@ -22,6 +30,7 @@ export default function RegistrarCuota({ onVolver, rol }) {
     compensacion: false, id_planta_alterna: '', cantidad_compensada: '',
   }])
   const [guardando, setGuardando] = useState(false)
+  const [resumenPlanta, setResumenPlanta] = useState({}) // { [index]: { planta, asesorExistente, nuevo, disponible } }
 
   const dateInputStyle = {
     width: '100%', padding: '10px', paddingRight: '35px', borderRadius: '6px',
@@ -47,6 +56,61 @@ export default function RegistrarCuota({ onVolver, rol }) {
     }
     cargarDatos()
   }, [])
+
+  // ── Recalcular resumen de planta (cuota planta − asesores existentes − nuevas) ──
+  useEffect(() => {
+    let vivo = true
+    const recalcular = async () => {
+      if (tipoRegistro !== 'asesor' || !idPlanta) { setResumenPlanta({}); return }
+      const nuevo = {}
+      for (let i = 0; i < productosForm.length; i++) {
+        const p = productosForm[i]
+        if (!p.id_producto || !p.fecha_inicio || !p.fecha_fin) continue
+        try {
+          const [qPlanta, qAsesores] = await Promise.all([
+            supabase.from('cuotas')
+              .select('id, cantidad, cantidad_reasignada, cantidad_adicional, cantidad_adelanto, fecha_inicio, fecha_fin, estado')
+              .eq('id_planta', idPlanta)
+              .eq('id_producto', p.id_producto)
+              .eq('tipo_registro', 'planta')
+              .eq('estado', 'activa'),
+            supabase.from('cuotas')
+              .select('id, cantidad, cantidad_reasignada, cantidad_adicional, cantidad_adelanto, fecha_inicio, fecha_fin, estado')
+              .eq('id_planta', idPlanta)
+              .eq('id_producto', p.id_producto)
+              .eq('tipo_registro', 'asesor')
+              .eq('estado', 'activa'),
+          ])
+
+          const filasPlanta = (qPlanta.data || []).filter((f) => solapan(f.fecha_inicio, f.fecha_fin, p.fecha_inicio, p.fecha_fin))
+          const filasAsesor = (qAsesores.data || []).filter((f) => solapan(f.fecha_inicio, f.fecha_fin, p.fecha_inicio, p.fecha_fin))
+
+          const disp = (c) => Number(c.cantidad || 0) + Number(c.cantidad_reasignada || 0) + Number(c.cantidad_adicional || 0) + Number(c.cantidad_adelanto || 0)
+          const totalPlanta = filasPlanta.reduce((s, f) => s + disp(f), 0)
+          const totalAsesor = filasAsesor.reduce((s, f) => s + disp(f), 0)
+
+          // Suma de las "nuevas" cuotas del formulario para el MISMO producto (incluye la actual)
+          const totalNuevas = productosForm
+            .filter((x, idx) => x.id_producto === p.id_producto)
+            .reduce((s, x) => s + Number(x.cantidad || 0), 0)
+
+          nuevo[i] = {
+            totalPlanta,
+            totalAsesorExistente: totalAsesor,
+            totalNuevas,
+            disponible: totalPlanta - totalAsesor,
+            excedente: Math.max(0, (totalAsesor + totalNuevas) - totalPlanta),
+            tieneCuotaPlanta: totalPlanta > 0,
+          }
+        } catch (e) {
+          console.warn('Error calculando resumen', e)
+        }
+      }
+      if (vivo) setResumenPlanta(nuevo)
+    }
+    recalcular()
+    return () => { vivo = false }
+  }, [tipoRegistro, idPlanta, productosForm])
 
   const camposObligatoriosCompletos = idPlanta && idProveedor && (tipoRegistro === 'planta' || idAsesor)
 
@@ -84,6 +148,7 @@ export default function RegistrarCuota({ onVolver, rol }) {
   const guardar = async () => {
     if (!idPlanta || !idProveedor) return toast.error('Selecciona Planta y Proveedor')
     if (tipoRegistro === 'asesor' && !idAsesor) return toast.error('Selecciona un Asesor')
+
     for (const p of productosForm) {
       if (!p.id_grupo || !p.id_producto || !p.cantidad || !p.fecha_inicio || !p.fecha_fin) {
         return toast.error('Completa todos los campos de los productos')
@@ -95,6 +160,69 @@ export default function RegistrarCuota({ onVolver, rol }) {
       }
       if (p.compensacion && p.id_planta_alterna === idPlanta) {
         return toast.error('La planta alterna debe ser distinta a la planta origen')
+      }
+    }
+
+    // ════════════════════════════════════════════════════════════
+    // 🛡️ VALIDACIÓN DE SOBREGIRO SOLO PARA CUOTA POR ASESOR
+    // ════════════════════════════════════════════════════════════
+    if (tipoRegistro === 'asesor') {
+      // Agrupar nuevas por producto para sumar total del formulario
+      const porProducto = new Map()
+      productosForm.forEach((p, i) => {
+        const key = p.id_producto
+        const acc = porProducto.get(key) || { totalNuevo: 0, indices: [] }
+        acc.totalNuevo += Number(p.cantidad || 0)
+        acc.indices.push(i)
+        porProducto.set(key, acc)
+      })
+
+      const errores = []
+      for (const [idProd, info] of porProducto.entries()) {
+        const productoNombre = productos.find((pr) => pr.id === idProd)?.nombre || 'Producto'
+        const primerIndice = info.indices[0]
+        const primerP = productosForm[primerIndice]
+
+        const [qPlanta, qAsesores] = await Promise.all([
+          supabase.from('cuotas')
+            .select('id, cantidad, cantidad_reasignada, cantidad_adicional, cantidad_adelanto, fecha_inicio, fecha_fin')
+            .eq('id_planta', idPlanta).eq('id_producto', idProd)
+            .eq('tipo_registro', 'planta').eq('estado', 'activa'),
+          supabase.from('cuotas')
+            .select('id, cantidad, cantidad_reasignada, cantidad_adicional, cantidad_adelanto, fecha_inicio, fecha_fin')
+            .eq('id_planta', idPlanta).eq('id_producto', idProd)
+            .eq('tipo_registro', 'asesor').eq('estado', 'activa'),
+        ])
+
+        const disp = (c) => Number(c.cantidad || 0) + Number(c.cantidad_reasignada || 0) + Number(c.cantidad_adicional || 0) + Number(c.cantidad_adelanto || 0)
+
+        const plantaSolap = (qPlanta.data || []).filter((f) => solapan(f.fecha_inicio, f.fecha_fin, primerP.fecha_inicio, primerP.fecha_fin))
+        const asesSolap = (qAsesores.data || []).filter((f) => solapan(f.fecha_inicio, f.fecha_fin, primerP.fecha_inicio, primerP.fecha_fin))
+
+        const totalPlanta = plantaSolap.reduce((s, f) => s + disp(f), 0)
+        const totalAsesor = asesSolap.reduce((s, f) => s + disp(f), 0)
+
+        if (totalPlanta === 0) {
+          errores.push(`❌ ${productoNombre}: no hay cuota de planta registrada para el período ${primerP.fecha_inicio} → ${primerP.fecha_fin}`)
+          continue
+        }
+
+        const despues = totalAsesor + info.totalNuevo
+        if (despues > totalPlanta) {
+          errores.push(
+            `❌ ${productoNombre}: excedería el disponible de planta.\n` +
+            `   • Cuota de planta: ${fmt(totalPlanta)} GLS\n` +
+            `   • Ya asignado a asesores: ${fmt(totalAsesor)} GLS\n` +
+            `   • Quieres asignar ahora: ${fmt(info.totalNuevo)} GLS\n` +
+            `   • Total después: ${fmt(despues)} GLS (sobregiro de ${fmt(despues - totalPlanta)} GLS)`
+          )
+        }
+      }
+
+      if (errores.length > 0) {
+        toast.error('No se puede registrar: sobregiro detectado', { duration: 6000 })
+        alert(errores.join('\n\n'))
+        return
       }
     }
 
@@ -184,109 +312,139 @@ export default function RegistrarCuota({ onVolver, rol }) {
           <hr style={{ margin: '30px 0', border: 'none', borderTop: '2px solid #e5e7eb' }} />
           <h3 style={{ color: '#0033A0', marginBottom: '20px', textAlign: 'center' }}>Producto N°{productosForm.length}</h3>
 
-          {productosForm.map((prod, index) => (
-            <div key={index} style={{ background: '#f9fafb', padding: '20px', borderRadius: '8px', marginBottom: '15px', position: 'relative', border: '1px solid #e5e7eb' }}>
-              <h4 style={{ color: '#0033A0', marginBottom: '15px', fontSize: '16px', fontWeight: 'bold', marginTop: 0 }}>Producto N°{index + 1}</h4>
-              {productosForm.length > 1 && (
-                <button onClick={() => eliminarProducto(index)}
-                  style={{ position: 'absolute', top: '10px', right: '10px', background: '#fee2e2', color: '#991b1b', border: 'none', borderRadius: '50%', width: '28px', height: '28px', cursor: 'pointer', fontWeight: 'bold', fontSize: '16px' }}>×</button>
-              )}
+          {productosForm.map((prod, index) => {
+            const resumen = resumenPlanta[index]
+            return (
+              <div key={index} style={{ background: '#f9fafb', padding: '20px', borderRadius: '8px', marginBottom: '15px', position: 'relative', border: '1px solid #e5e7eb' }}>
+                <h4 style={{ color: '#0033A0', marginBottom: '15px', fontSize: '16px', fontWeight: 'bold', marginTop: 0 }}>Producto N°{index + 1}</h4>
+                {productosForm.length > 1 && (
+                  <button onClick={() => eliminarProducto(index)}
+                    style={{ position: 'absolute', top: '10px', right: '10px', background: '#fee2e2', color: '#991b1b', border: 'none', borderRadius: '50%', width: '28px', height: '28px', cursor: 'pointer', fontWeight: 'bold', fontSize: '16px' }}>×</button>
+                )}
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '15px' }}>
-                <div>
-                  <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Grupo Producto *</label>
-                  <select value={prod.id_grupo} onChange={(e) => actualizarProducto(index, 'id_grupo', e.target.value)}
-                    style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: 'white', color: 'black' }}>
-                    <option value="">Seleccionar</option>
-                    {grupos.map((g) => <option key={g.id} value={g.id}>{g.nombre}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Producto *</label>
-                  <select value={prod.id_producto} onChange={(e) => actualizarProducto(index, 'id_producto', e.target.value)} disabled={!prod.id_grupo}
-                    style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: !prod.id_grupo ? '#f3f4f6' : 'white', color: 'black' }}>
-                    <option value="">Seleccionar</option>
-                    {productos.filter((p) => p.id_grupo_producto === prod.id_grupo).map((p) => <option key={p.id} value={p.id}>{p.nombre} ({p.codigo})</option>)}
-                  </select>
-                  {!prod.id_grupo && <small style={{ color: '#6b7280', fontSize: '11px' }}>Primero selecciona un grupo</small>}
-                </div>
-                <div>
-                  <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Cantidad *</label>
-                  <input type="number" step="0.01" value={prod.cantidad} onChange={(e) => actualizarProducto(index, 'cantidad', e.target.value)} placeholder="0.00"
-                    style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: 'white', color: 'black', boxSizing: 'border-box' }} />
-                </div>
-                <div>
-                  <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Tipo de Cuota *</label>
-                  <select value={prod.tipo_cuota} onChange={(e) => actualizarProducto(index, 'tipo_cuota', e.target.value)}
-                    style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: 'white', color: 'black' }}>
-                    <option value="Bolsa">Bolsa</option><option value="Diaria">Diaria</option><option value="Paquete">Paquete</option>
-                  </select>
-                </div>
-                <div>
-                  <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Fecha Inicio *</label>
-                  <div style={{ position: 'relative' }}>
-                    <input type="date" value={prod.fecha_inicio} onChange={(e) => actualizarProducto(index, 'fecha_inicio', e.target.value)} style={dateInputStyle} />
-                    <span style={calendarIconStyle}>📅</span>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '15px' }}>
+                  <div>
+                    <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Grupo Producto *</label>
+                    <select value={prod.id_grupo} onChange={(e) => actualizarProducto(index, 'id_grupo', e.target.value)}
+                      style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: 'white', color: 'black' }}>
+                      <option value="">Seleccionar</option>
+                      {grupos.map((g) => <option key={g.id} value={g.id}>{g.nombre}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Producto *</label>
+                    <select value={prod.id_producto} onChange={(e) => actualizarProducto(index, 'id_producto', e.target.value)} disabled={!prod.id_grupo}
+                      style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: !prod.id_grupo ? '#f3f4f6' : 'white', color: 'black' }}>
+                      <option value="">Seleccionar</option>
+                      {productos.filter((p) => p.id_grupo_producto === prod.id_grupo).map((p) => <option key={p.id} value={p.id}>{p.nombre} ({p.codigo})</option>)}
+                    </select>
+                    {!prod.id_grupo && <small style={{ color: '#6b7280', fontSize: '11px' }}>Primero selecciona un grupo</small>}
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Cantidad *</label>
+                    <input type="number" step="0.01" value={prod.cantidad} onChange={(e) => actualizarProducto(index, 'cantidad', e.target.value)} placeholder="0.00"
+                      style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: 'white', color: 'black', boxSizing: 'border-box' }} />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Tipo de Cuota *</label>
+                    <select value={prod.tipo_cuota} onChange={(e) => actualizarProducto(index, 'tipo_cuota', e.target.value)}
+                      style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: 'white', color: 'black' }}>
+                      <option value="Bolsa">Bolsa</option><option value="Diaria">Diaria</option><option value="Paquete">Paquete</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Fecha Inicio *</label>
+                    <div style={{ position: 'relative' }}>
+                      <input type="date" value={prod.fecha_inicio} onChange={(e) => actualizarProducto(index, 'fecha_inicio', e.target.value)} style={dateInputStyle} />
+                      <span style={calendarIconStyle}>📅</span>
+                    </div>
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Fecha Fin *</label>
+                    <div style={{ position: 'relative' }}>
+                      <input type="date" value={prod.fecha_fin} onChange={(e) => actualizarProducto(index, 'fecha_fin', e.target.value)} readOnly={prod.tipo_cuota === 'Diaria'}
+                        style={{ ...dateInputStyle, backgroundColor: prod.tipo_cuota === 'Diaria' ? '#f3f4f6' : 'white' }} />
+                      <span style={calendarIconStyle}>📅</span>
+                    </div>
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Observaciones *</label>
+                    <select value={prod.observaciones} onChange={(e) => actualizarProducto(index, 'observaciones', e.target.value)}
+                      style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: 'white', color: 'black' }}>
+                      <option value="0">0 - Sin stock</option>
+                      <option value="1">1 - Libre hasta agotar</option>
+                      <option value="2">2 - Cuota asignada por asesor</option>
+                      <option value="3">3 - Libre</option>
+                    </select>
                   </div>
                 </div>
-                <div>
-                  <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Fecha Fin *</label>
-                  <div style={{ position: 'relative' }}>
-                    <input type="date" value={prod.fecha_fin} onChange={(e) => actualizarProducto(index, 'fecha_fin', e.target.value)} readOnly={prod.tipo_cuota === 'Diaria'}
-                      style={{ ...dateInputStyle, backgroundColor: prod.tipo_cuota === 'Diaria' ? '#f3f4f6' : 'white' }} />
-                    <span style={calendarIconStyle}>📅</span>
-                  </div>
-                </div>
-                <div>
-                  <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Observaciones *</label>
-                  <select value={prod.observaciones} onChange={(e) => actualizarProducto(index, 'observaciones', e.target.value)}
-                    style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: 'white', color: 'black' }}>
-                    <option value="0">0 - Sin stock</option>
-                    <option value="1">1 - Libre hasta agotar</option>
-                    <option value="2">2 - Cuota asignada por asesor</option>
-                    <option value="3">3 - Libre</option>
-                  </select>
-                </div>
-              </div>
 
-              {idPlanta && prod.fecha_inicio && prod.fecha_fin && (
-                <div style={{ marginTop: '12px' }}>
-                  <AvisoAdelantosPendientes
-                    idPlanta={idPlanta}
-                    fechaInicio={prod.fecha_inicio}
-                    fechaFin={prod.fecha_fin}
-                    onDescontar={(m) => actualizarProducto(index, 'cantidad', String(Math.max(0, Number(prod.cantidad || 0) - m)))}
-                  />
-                </div>
-              )}
-
-              {tipoRegistro === 'planta' && (
-                <div style={{ marginTop: '15px', padding: '15px', background: 'white', borderRadius: '6px', border: '1px solid #e5e7eb' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}>
-                    <input type="checkbox" checked={prod.compensacion || false} onChange={(e) => actualizarProducto(index, 'compensacion', e.target.checked)} style={{ width: '18px', height: '18px' }} />
-                    <span style={{ fontWeight: 'bold', fontSize: '13px' }}>¿Compensación?</span>
-                  </label>
-                  {prod.compensacion && (
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', marginTop: '10px' }}>
-                      <div>
-                        <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Planta Alterna</label>
-                        <select value={prod.id_planta_alterna || ''} onChange={(e) => actualizarProducto(index, 'id_planta_alterna', e.target.value)}
-                          style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: 'white', color: 'black' }}>
-                          <option value="">Seleccionar</option>
-                          {plantas.filter((p) => p.id_planta !== idPlanta).map((p) => <option key={p.id_planta} value={p.id_planta}>{p.nombre}</option>)}
-                        </select>
-                      </div>
-                      <div>
-                        <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Cantidad Compensada</label>
-                        <input type="number" step="0.01" value={prod.cantidad_compensada || ''} onChange={(e) => actualizarProducto(index, 'cantidad_compensada', e.target.value)} placeholder="0.00"
-                          style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: 'white', color: 'black', boxSizing: 'border-box' }} />
+                {/* ── PANEL DE DISPONIBLE (solo cuota por asesor) ── */}
+                {tipoRegistro === 'asesor' && resumen && resumen.tieneCuotaPlanta && (
+                  <div style={{
+                    marginTop: '12px', padding: '12px 14px', borderRadius: '8px', fontSize: '13px',
+                    background: resumen.excedente > 0 ? '#FEE2E2' : '#DCFCE7',
+                    border: `1px solid ${resumen.excedente > 0 ? '#FCA5A5' : '#86EFAC'}`,
+                    color: resumen.excedente > 0 ? '#991B1B' : '#166534',
+                  }}>
+                    <strong>📊 Estado del disponible para este producto:</strong>
+                    <div style={{ marginTop: '6px', display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px' }}>
+                      <div><small>🏭 Planta</small><div style={{ fontWeight: 800 }}>{fmt(resumen.totalPlanta)}</div></div>
+                      <div><small>👥 Asignado</small><div style={{ fontWeight: 800 }}>{fmt(resumen.totalAsesorExistente)}</div></div>
+                      <div><small>➕ Este registro</small><div style={{ fontWeight: 800 }}>{fmt(resumen.totalNuevas)}</div></div>
+                      <div><small>{resumen.excedente > 0 ? '⚠️ Sobregiro' : '✅ Disponible'}</small>
+                        <div style={{ fontWeight: 800, color: resumen.excedente > 0 ? '#B91C1C' : '#047857' }}>
+                          {fmt(resumen.excedente > 0 ? resumen.excedente : (resumen.disponible - resumen.totalNuevas))} GLS
+                        </div>
                       </div>
                     </div>
-                  )}
-                </div>
-              )}
-            </div>
-          ))}
+                  </div>
+                )}
+                {tipoRegistro === 'asesor' && resumen && !resumen.tieneCuotaPlanta && prod.id_producto && prod.fecha_inicio && prod.fecha_fin && (
+                  <div style={{ marginTop: '12px', padding: '10px 14px', borderRadius: '8px', background: '#FEF3C7', border: '1px solid #FDE68A', color: '#92400E', fontSize: '12.5px' }}>
+                    ⚠️ <strong>No hay cuota de planta registrada</strong> para este producto y período. Debes registrarla primero.
+                  </div>
+                )}
+
+                {idPlanta && prod.fecha_inicio && prod.fecha_fin && (
+                  <div style={{ marginTop: '12px' }}>
+                    <AvisoAdelantosPendientes
+                      idPlanta={idPlanta}
+                      fechaInicio={prod.fecha_inicio}
+                      fechaFin={prod.fecha_fin}
+                      onDescontar={(m) => actualizarProducto(index, 'cantidad', String(Math.max(0, Number(prod.cantidad || 0) - m)))}
+                    />
+                  </div>
+                )}
+
+                {tipoRegistro === 'planta' && (
+                  <div style={{ marginTop: '15px', padding: '15px', background: 'white', borderRadius: '6px', border: '1px solid #e5e7eb' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}>
+                      <input type="checkbox" checked={prod.compensacion || false} onChange={(e) => actualizarProducto(index, 'compensacion', e.target.checked)} style={{ width: '18px', height: '18px' }} />
+                      <span style={{ fontWeight: 'bold', fontSize: '13px' }}>¿Compensación?</span>
+                    </label>
+                    {prod.compensacion && (
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', marginTop: '10px' }}>
+                        <div>
+                          <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Planta Alterna</label>
+                          <select value={prod.id_planta_alterna || ''} onChange={(e) => actualizarProducto(index, 'id_planta_alterna', e.target.value)}
+                            style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: 'white', color: 'black' }}>
+                            <option value="">Seleccionar</option>
+                            {plantas.filter((p) => p.id_planta !== idPlanta).map((p) => <option key={p.id_planta} value={p.id_planta}>{p.nombre}</option>)}
+                          </select>
+                        </div>
+                        <div>
+                          <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Cantidad Compensada</label>
+                          <input type="number" step="0.01" value={prod.cantidad_compensada || ''} onChange={(e) => actualizarProducto(index, 'cantidad_compensada', e.target.value)} placeholder="0.00"
+                            style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: 'white', color: 'black', boxSizing: 'border-box' }} />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )
+          })}
 
           <div style={{ display: 'flex', gap: '15px', marginTop: '20px' }}>
             <Boton variante="outline" onClick={agregarProducto}>+ Agregar Producto</Boton>
