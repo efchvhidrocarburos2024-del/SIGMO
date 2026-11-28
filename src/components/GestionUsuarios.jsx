@@ -4,13 +4,14 @@ import toast from 'react-hot-toast'
 import { Card, Input, Select, Boton } from './ui'
 
 // ═══════════════════════════════════════════════════════════════════
-// ⚠️ IMPORTANTE: Reemplaza este valor con tu ANON KEY real
-// Obtenerla en: Supabase → Project Settings → API Keys → anon (public)
+// ✅ La anon key se obtiene de las variables de entorno (Vite)
+// En desarrollo: .env.local
+// En producción: .env + variables de Vercel
 // ═══════════════════════════════════════════════════════════════════
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBvZGJic2dwaWtsdnhrZmN4cWRuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ5MzMzNTUsImV4cCI6MjExMDUwOTM1NX0.1S3yYhPKUjtxrAoPsqoyqovwwZsDBAM7dVGXwD8jv2s'
+const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY
 
-// URL base de las Edge Functions de tu proyecto
-const SUPABASE_FUNCTIONS_URL = 'https://podbbsgpiklvxkfcxqdn.supabase.co/functions/v1'
+// URL base de las Edge Functions (se construye desde la URL de Supabase)
+const SUPABASE_FUNCTIONS_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1`
 
 const btnHeaderStyle = { background: '#f3f4f6', border: '1px solid #d1d5db', color: '#374151', padding: '6px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: '13px', fontWeight: 'bold' }
 
@@ -138,11 +139,16 @@ export default function GestionUsuarios({ setPantalla }) {
       return toast.error('La contraseña debe tener al menos 6 caracteres')
     }
 
+    // ✅ Validar que la anon key esté configurada
+    if (!SUPABASE_ANON_KEY) {
+      console.error('❌ VITE_SUPABASE_ANON_KEY no está configurada')
+      return toast.error('Error de configuración. Contacta al administrador.')
+    }
+
     setCreando(true)
     try {
       console.log('🔵 PASO 1: Obteniendo sesión actual...')
       
-      // ✅ Obtener la sesión actual (sin refresh, para no forzar rotación innecesaria)
       const { data: { session }, error: errorSesion } = await supabase.auth.getSession()
       
       if (errorSesion) {
@@ -156,6 +162,7 @@ export default function GestionUsuarios({ setPantalla }) {
       }
 
       console.log('✅ PASO 2: Token obtenido, longitud:', session.access_token.length)
+      console.log('📤 URL de la función:', `${SUPABASE_FUNCTIONS_URL}/crear-usuario`)
 
       // ✅ Fetch directo con headers correctos
       const response = await fetch(`${SUPABASE_FUNCTIONS_URL}/crear-usuario`, {
@@ -163,7 +170,7 @@ export default function GestionUsuarios({ setPantalla }) {
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${session.access_token}`,
-          'apikey': SUPABASE_ANON_KEY  // ✅ La anon key del proyecto (NO el token)
+          'apikey': SUPABASE_ANON_KEY  // ✅ La anon key del proyecto
         },
         body: JSON.stringify({
           nombre_completo: nuevoNombre,
