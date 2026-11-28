@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import React, { useState, useEffect } from 'react'
 import { supabase } from '../../../supabase'
 import toast from 'react-hot-toast'
 import { Boton } from '../../ui'
@@ -6,17 +6,43 @@ import { inputS, labelS, overlayS, modalS, calcularBDO, validarRangoFechas, diff
 
 const CAMPOS_DIFF = ['fecha_inicio','fecha_fin','dias_calendario','dias_operativos','bdc']
 
-export default function ModalEditarBDC({ fila, copia, onCerrar, onGuardado }) {
+class Limite extends React.Component {
+  constructor(p) { super(p); this.state = { err: null } }
+  static getDerivedStateFromError(err) { return { err } }
+  render() {
+    if (this.state.err) {
+      return (
+        <div style={{ padding: '20px', background: '#FEE2E2', border: '1px solid #FCA5A5', borderRadius: '8px', fontSize: '12px', color: '#991B1B', maxHeight: '300px', overflow: 'auto', whiteSpace: 'pre-wrap' }}>
+          <strong>Error en ModalEditarBDC:</strong> {String(this.state.err.message)}{'\n'}{String(this.state.err.stack)}
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
+function normalizar(fila, copia) {
+  const base = copia ? { ...fila, id: null, fecha_inicio: '', fecha_fin: '', estado: 'activo' } : { ...fila }
+  return {
+    ...base,
+    dias_calendario: Number(base.dias_calendario || 0),
+    dias_operativos: Number(base.dias_operativos || 0),
+    bdc: Number(base.bdc || 0),
+    bdo: Number(base.bdo || 0),
+  }
+}
+
+function Contenido({ fila, copia, onCerrar, onGuardado }) {
   const [form, setForm] = useState(null)
   const [guardando, setGuardando] = useState(false)
 
   useEffect(() => {
     if (!fila) return
-    setForm(copia ? { ...fila, id: null, fecha_inicio: '', fecha_fin: '', estado: 'activo' } : { ...fila })
+    setForm(normalizar(fila, copia))
   }, [fila, copia])
 
   if (!form) return null
-  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }))
+  const set = (k, v) => setForm((f) => (f ? { ...f, [k]: v } : f))
   const bdo = calcularBDO(form.bdc, form.dias_calendario, form.dias_operativos)
 
   const guardar = async () => {
@@ -41,7 +67,7 @@ export default function ModalEditarBDC({ fila, copia, onCerrar, onGuardado }) {
         }).select()
         if (error) throw error
         idFinal = data[0].id
-        await supabase.from('bdc_historial').insert({ id_bdc: idFinal, accion: 'REGISTRO', detalle: `Duplicado del BDC ${form.id}`, usuario_id: user?.id })
+        await supabase.from('bdc_historial').insert({ id_bdc: idFinal, accion: 'REGISTRO', detalle: `Duplicado del BDC ${fila.id}`, usuario_id: user?.id })
       } else {
         const { error } = await supabase.from('bdc').update(payload).eq('id', form.id)
         if (error) throw error
@@ -78,4 +104,8 @@ export default function ModalEditarBDC({ fila, copia, onCerrar, onGuardado }) {
       </div>
     </div>
   )
+}
+
+export default function ModalEditarBDC(props) {
+  return <Limite><Contenido {...props} /></Limite>
 }
