@@ -14,23 +14,61 @@ export default function DrawerExpediente({ fila, esBdc, puedeOtorgar, onCerrar, 
 
   useEffect(() => {
     if (!fila) return
+    let vivo = true
     setCargando(true)
-    (async () => {
-      if (!esBdc) {
-        const [m, h, a] = await Promise.all([
-          supabase.from('cuotas_movimientos_proveedor').select('*, usuarios:usuario_id ( nombre_completo )').eq('id_cuota', fila.id).order('created_at', { ascending: false }),
-          supabase.from('cuotas_historial').select('*, usuarios:usuario_id ( nombre_completo )').eq('id_cuota', fila.id).order('created_at', { ascending: false }),
-          fila.tipo_registro === 'planta'
-            ? supabase.from('cuotas').select('id, cantidad, cantidad_reasignada, cantidad_adicional, cantidad_adelanto, fecha_inicio, fecha_fin, usuarios:asesor_id ( nombre_completo ), productos:producto_id ( nombre )').eq('id_planta', fila.id_planta).eq('id_producto', fila.id_producto).eq('tipo_registro', 'asesor').eq('estado', 'activa')
-            : Promise.resolve({ data: [] }),
-        ])
-        setMovimientos(m.data || []); setHistorial(h.data || []); setAsignaciones(a.data || [])
-      } else {
-        const h = await supabase.from('bdc_historial').select('*, usuarios:usuario_id ( nombre_completo )').eq('id_bdc', fila.id).order('created_at', { ascending: false })
-        setHistorial(h.data || []); setMovimientos([]); setAsignaciones([])
+
+    const cargar = async () => {
+      try {
+        if (!esBdc) {
+          const [m, h, a] = await Promise.all([
+            // ✅ hint !usuario_id (tabla con 1 FK a usuarios)
+            supabase
+              .from('cuotas_movimientos_proveedor')
+              .select('*, usuarios!usuario_id ( nombre_completo )')
+              .eq('id_cuota', fila.id)
+              .order('created_at', { ascending: false }),
+            // ✅ hint !usuario_id
+            supabase
+              .from('cuotas_historial')
+              .select('*, usuarios!usuario_id ( nombre_completo )')
+              .eq('id_cuota', fila.id)
+              .order('created_at', { ascending: false }),
+            // ✅ cuotas tiene 2 FKs a usuarios → hint !id_asesor obligatorio
+            fila.tipo_registro === 'planta'
+              ? supabase
+                  .from('cuotas')
+                  .select('id, cantidad, cantidad_reasignada, cantidad_adicional, cantidad_adelanto, fecha_inicio, fecha_fin, usuarios!id_asesor ( nombre_completo )')
+                  .eq('id_planta', fila.id_planta)
+                  .eq('id_producto', fila.id_producto)
+                  .eq('tipo_registro', 'asesor')
+                  .eq('estado', 'activa')
+              : Promise.resolve({ data: [] }),
+          ])
+          if (!vivo) return
+          setMovimientos(m.data || [])
+          setHistorial(h.data || [])
+          setAsignaciones(a.data || [])
+        } else {
+          const h = await supabase
+            .from('bdc_historial')
+            .select('*, usuarios!usuario_id ( nombre_completo )')
+            .eq('id_bdc', fila.id)
+            .order('created_at', { ascending: false })
+          if (!vivo) return
+          setHistorial(h.data || [])
+          setMovimientos([])
+          setAsignaciones([])
+        }
+      } catch (e) {
+        console.error('Error cargando expediente:', e)
+        if (vivo) toast.error('No se pudo cargar parte del expediente: ' + (e?.message || 'error'))
+      } finally {
+        if (vivo) setCargando(false)
       }
-      setCargando(false)
-    })()
+    }
+
+    cargar()
+    return () => { vivo = false }
   }, [fila, esBdc])
 
   const anularAsiento = async (mov) => {
@@ -46,8 +84,8 @@ export default function DrawerExpediente({ fila, esBdc, puedeOtorgar, onCerrar, 
         detalle: `Anulado ${mov.tipo} de ${fmtGLS(mov.cantidad)} GLS (${mov.motivo})`, usuario_id: user?.id,
       })
       toast.success('Asiento anulado')
-      onCambios()
       setMovimientos((ms) => ms.map((x) => (x.id === mov.id ? { ...x, estado: 'anulado' } : x)))
+      onCambios()
     } catch (e) {
       toast.error('Error: ' + e.message)
     }
@@ -55,6 +93,26 @@ export default function DrawerExpediente({ fila, esBdc, puedeOtorgar, onCerrar, 
 
   if (!fila) return null
   const b = badgeEstado(fila.estado)
+
+  const datosBase = [
+    ['Período', `${fmtFecha(fila.fecha_inicio)} → ${fmtFecha(fila.fecha_fin)}`],
+    ['Proveedor', fila.proveedor_nombre],
+    ...(!esBdc ? [
+      ['Producto', fila.producto_nombre],
+      ['Tipo cuota', fila.tipo_cuota],
+      ['Asesor', fila.asesor_nombre || '— (planta)'],
+      ['Base', fmtGLS(fila.cantidad) + ' GLS'],
+      ['Reasignado', fmtGLS(fila.cantidad_reasignada) + ' GLS'],
+      ['Adicional', fmtGLS(fila.cantidad_adicional) + ' GLS'],
+      ['Adelanto', fmtGLS(fila.cantidad_adelanto) + ' GLS'],
+      ['DISPONIBLE', fmtGLS(calcularDisponible(fila)) + ' GLS'],
+    ] : [
+      ['Grupo', fila.grupo_producto_nombre],
+      ['Días cal / op', `${fila.dias_calendario} / ${fila.dias_operativos}`],
+      ['BDC / BDO', `${fmtGLS(fila.bdc)} / ${fmtGLS(fila.bdo)}`],
+    ]),
+    ['Estado', b.texto],
+  ]
 
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 1100 }}>
@@ -69,30 +127,15 @@ export default function DrawerExpediente({ fila, esBdc, puedeOtorgar, onCerrar, 
         </header>
 
         <div style={{ flex: 1, overflowY: 'auto', padding: '18px 22px' }}>
-          {cargando ? <p style={{ color: '#6b7280' }}>Cargando expediente…</p> : (
+          {cargando ? (
+            <p style={{ color: '#6b7280' }}>Cargando expediente…</p>
+          ) : (
             <>
               <section style={{ marginBottom: '18px' }}>
                 <h4 style={{ margin: '0 0 8px', fontSize: '13px', color: '#0033A0', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Datos del registro</h4>
-                <table style={{ width: '100%', borderCollapse: 'collapse', border: '1px solid #e5e7eb', borderRadius: '8px' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', border: '1px solid #e5e7eb' }}>
                   <tbody>
-                    {[
-                      ['Período', `${fmtFecha(fila.fecha_inicio)} → ${fmtFecha(fila.fecha_fin)}`],
-                      ['Proveedor', fila.proveedor_nombre],
-                      !esBdc && ['Producto', fila.producto_nombre],
-                      !esBdc && ['Tipo cuota', fila.tipo_cuota],
-                      !esBdc && ['Asesor', fila.asesor_nombre || '— (planta)'],
-                      ...(!esBdc ? [
-                        ['Base', fmtGLS(fila.cantidad) + ' GLS'],
-                        ['Reasignado', fmtGLS(fila.cantidad_reasignada) + ' GLS'],
-                        ['Adicional', fmtGLS(fila.cantidad_adicional) + ' GLS'],
-                        ['Adelanto', fmtGLS(fila.cantidad_adelanto) + ' GLS'],
-                        ['DISPONIBLE', fmtGLS(calcularDisponible(fila)) + ' GLS'],
-                      ] : [
-                        ['Días cal / op', `${fila.dias_calendario} / ${fila.dias_operativos}`],
-                        ['BDC / BDO', `${fmtGLS(fila.bdc)} / ${fmtGLS(fila.bdo)}`],
-                      ]),
-                      ['Estado', b.texto],
-                    ].filter(Boolean).map(([k, v]) => (
+                    {datosBase.map(([k, v]) => (
                       <tr key={k}>
                         <td style={{ ...filaS, fontWeight: 700, color: '#374151', width: '45%' }}>{k}</td>
                         <td style={{ ...filaS, color: k === 'DISPONIBLE' ? '#0033A0' : '#374151', fontWeight: k === 'DISPONIBLE' ? 800 : 400 }}>{v}</td>
@@ -107,7 +150,9 @@ export default function DrawerExpediente({ fila, esBdc, puedeOtorgar, onCerrar, 
                   <h4 style={{ margin: '0 0 8px', fontSize: '13px', color: '#0033A0', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
                     Movimientos del proveedor ({movimientos.length})
                   </h4>
-                  {movimientos.length === 0 ? <p style={{ fontSize: '12.5px', color: '#6b7280' }}>Sin adicionales ni adelantos.</p> : (
+                  {movimientos.length === 0 ? (
+                    <p style={{ fontSize: '12.5px', color: '#6b7280' }}>Sin adicionales ni adelantos.</p>
+                  ) : (
                     <div style={{ border: '1px solid #e5e7eb', borderRadius: '8px', overflow: 'hidden' }}>
                       {movimientos.map((m) => (
                         <div key={m.id} style={{ padding: '10px', borderBottom: '1px solid #f3f4f6', display: 'flex', justifyContent: 'space-between', gap: '10px', opacity: m.estado === 'anulado' ? 0.5 : 1 }}>
@@ -115,7 +160,7 @@ export default function DrawerExpediente({ fila, esBdc, puedeOtorgar, onCerrar, 
                             <strong style={{ color: m.tipo === 'ADICIONAL' ? '#D97706' : '#0891B2' }}>{m.tipo}</strong> · {fmtGLS(m.cantidad)} GLS
                             <div style={{ color: '#6b7280' }}>{m.motivo}{m.referencia_proveedor ? ` · Ref: ${m.referencia_proveedor}` : ''}</div>
                             <div style={{ color: '#9ca3af', fontSize: '11px' }}>
-                              {fmtFecha(m.created_at)} · {m.usuarios?.nombre_completo}
+                              {fmtFecha(m.created_at)} · {m.usuarios?.nombre_completo || 'Sistema'}
                               {m.tipo === 'ADELANTO' ? ` · cargo ${fmtFecha(m.periodo_cargo_inicio)}→${fmtFecha(m.periodo_cargo_fin)}` : ''}
                             </div>
                           </div>
@@ -150,12 +195,14 @@ export default function DrawerExpediente({ fila, esBdc, puedeOtorgar, onCerrar, 
 
               <section>
                 <h4 style={{ margin: '0 0 8px', fontSize: '13px', color: '#0033A0', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Historial ({historial.length})</h4>
-                {historial.length === 0 ? <p style={{ fontSize: '12.5px', color: '#6b7280' }}>Sin movimientos registrados.</p> : (
+                {historial.length === 0 ? (
+                  <p style={{ fontSize: '12.5px', color: '#6b7280' }}>Sin movimientos registrados.</p>
+                ) : (
                   <div style={{ border: '1px solid #e5e7eb', borderRadius: '8px', overflow: 'hidden' }}>
                     {historial.map((h) => (
                       <div key={h.id} style={{ padding: '8px 10px', borderBottom: '1px solid #f3f4f6', fontSize: '12.5px' }}>
                         <strong style={{ color: '#374151' }}>{(h.accion || '').replace(/_/g, ' ')}</strong>
-                        <span style={{ color: '#9ca3af', fontSize: '11px' }}> · {fmtFecha(h.created_at)} · {h.usuarios?.nombre_completo}</span>
+                        <span style={{ color: '#9ca3af', fontSize: '11px' }}> · {fmtFecha(h.created_at)} · {h.usuarios?.nombre_completo || 'Sistema'}</span>
                         <div style={{ color: '#6b7280' }}>{h.detalle}</div>
                       </div>
                     ))}
