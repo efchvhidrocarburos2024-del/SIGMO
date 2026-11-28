@@ -3,14 +3,8 @@ import { supabase } from '../supabase'
 import toast from 'react-hot-toast'
 import { Card, Input, Select, Boton } from './ui'
 
-// ═══════════════════════════════════════════════════════════════════
-// ✅ La anon key se obtiene de las variables de entorno (Vite)
-// En desarrollo: .env.local
-// En producción: .env + variables de Vercel
-// ═══════════════════════════════════════════════════════════════════
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY
-
-// URL base de las Edge Functions (se construye desde la URL de Supabase)
+// ✅ Publishable key (nuevo sistema) — se usa como apikey y anon key
+const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY
 const SUPABASE_FUNCTIONS_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1`
 
 const btnHeaderStyle = { background: '#f3f4f6', border: '1px solid #d1d5db', color: '#374151', padding: '6px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: '13px', fontWeight: 'bold' }
@@ -21,14 +15,12 @@ export default function GestionUsuarios({ setPantalla }) {
   const [plantas, setPlantas] = useState([])
   const [cargando, setCargando] = useState(true)
 
-  // --- ESTADOS PARA EDITAR ---
   const [modalEditarAbierto, setModalEditarAbierto] = useState(false)
   const [usuarioEditando, setUsuarioEditando] = useState(null)
   const [formRol, setFormRol] = useState('')
   const [formPlanta, setFormPlanta] = useState('')
   const [formActivo, setFormActivo] = useState(true)
 
-  // --- ESTADOS PARA CREAR ---
   const [modalCrearAbierto, setModalCrearAbierto] = useState(false)
   const [nuevoNombre, setNuevoNombre] = useState('')
   const [nuevoEmail, setNuevoEmail] = useState('')
@@ -74,7 +66,6 @@ export default function GestionUsuarios({ setPantalla }) {
     setCargando(false)
   }
 
-  // --- LÓGICA DE EDICIÓN ---
   const abrirModalEditar = (usuario) => {
     setUsuarioEditando(usuario)
     setFormRol(String(usuario.roles?.id_rol || ''))
@@ -120,7 +111,6 @@ export default function GestionUsuarios({ setPantalla }) {
     }
   }
 
-  // --- LÓGICA DE CREACIÓN (FETCH DIRECTO A EDGE FUNCTION) ---
   const cerrarModalCrear = () => {
     setModalCrearAbierto(false)
     setNuevoNombre('')
@@ -139,10 +129,9 @@ export default function GestionUsuarios({ setPantalla }) {
       return toast.error('La contraseña debe tener al menos 6 caracteres')
     }
 
-    // ✅ Validar que la anon key esté configurada
-    if (!SUPABASE_ANON_KEY) {
-      console.error('❌ VITE_SUPABASE_ANON_KEY no está configurada')
-      return toast.error('Error de configuración. Contacta al administrador.')
+    if (!SUPABASE_PUBLISHABLE_KEY) {
+      console.error('❌ No hay publishable key configurada')
+      return toast.error('Error de configuración. Revisa VITE_SUPABASE_ANON_KEY.')
     }
 
     setCreando(true)
@@ -151,26 +140,20 @@ export default function GestionUsuarios({ setPantalla }) {
       
       const { data: { session }, error: errorSesion } = await supabase.auth.getSession()
       
-      if (errorSesion) {
-        console.error('❌ Error al obtener sesión:', errorSesion)
-        throw new Error('Error al verificar tu sesión. Cierra sesión e ingresa de nuevo.')
-      }
-
-      if (!session || !session.access_token) {
-        console.error('❌ Sesión no encontrada o sin token')
+      if (errorSesion || !session || !session.access_token) {
+        console.error('❌ Sin sesión válida:', errorSesion)
         throw new Error('Tu sesión expiró. Cierra sesión e ingresa de nuevo.')
       }
 
       console.log('✅ PASO 2: Token obtenido, longitud:', session.access_token.length)
-      console.log('📤 URL de la función:', `${SUPABASE_FUNCTIONS_URL}/crear-usuario`)
 
-      // ✅ Fetch directo con headers correctos
+      // ✅ Headers correctos para el NUEVO sistema de keys
       const response = await fetch(`${SUPABASE_FUNCTIONS_URL}/crear-usuario`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${session.access_token}`,
-          'apikey': SUPABASE_ANON_KEY  // ✅ La anon key del proyecto
+          'apikey': SUPABASE_PUBLISHABLE_KEY  // ✅ Publishable key
         },
         body: JSON.stringify({
           nombre_completo: nuevoNombre,
