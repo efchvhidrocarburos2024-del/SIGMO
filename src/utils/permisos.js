@@ -134,7 +134,7 @@ const PANTALLAS_ACCESO = {
 export const PANTALLAS_CON_NAVBAR = [
   'lotes', 'admin', 'excepciones', 'precintos', 'dashboard',
   'reportes', 'bitacora', 'conciliacion', 'proyeccion',
-  'cambiar-password', 'plantas', 'respaldos',
+   'plantas', 'respaldos',
 ];
 
 export const puedeAccederPantalla = (pantalla, rol, permisos = []) => {

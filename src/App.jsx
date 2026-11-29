@@ -4,18 +4,16 @@ import { Toaster } from 'react-hot-toast'
 import toast from 'react-hot-toast'
 import './App.css'
 
-// ============================================================
-// SHELL — carga inmediata (primera pintura y navegación)
-// ============================================================
+// SHELL
 import Login from './components/Login'
 import LobbyModulos from './components/LobbyModulos'
 import MenuPrecintos from './components/MenuPrecintos'
 import NavbarPrecintos from './components/NavbarPrecintos'
 import ResetPassword from './components/ResetPassword'
+import EnlaceInvalido from './components/EnlaceInvalido'
+import { leerHashAuth, limpiarHashAuth } from './utils/authHash'
 
-// ============================================================
-// MÓDULOS — carga perezosa (cada uno genera su propio chunk)
-// ============================================================
+// MÓDULOS (lazy)
 const ForgotPassword = lazy(() => import('./components/ForgotPassword'))
 const RegistroLotes = lazy(() => import('./components/RegistroLotes'))
 const RegistroViajes = lazy(() => import('./components/RegistroViajes'))
@@ -85,6 +83,7 @@ function App() {
   const [permisos, setPermisos] = useState([])
   const [cargandoRol, setCargandoRol] = useState(true)
   const [esRecuperacion, setEsRecuperacion] = useState(false)
+  const [errorEnlace, setErrorEnlace] = useState(null)
   const [mostrarAviso, setMostrarAviso] = useState(false)
   const timerRef = useRef(null)
   const avisoTimerRef = useRef(null)
@@ -94,7 +93,16 @@ function App() {
     else sessionStorage.removeItem(STORAGE_KEY_PANTALLA)
   }, [pantalla])
 
+  // ── Bootstrap: enlace muerto / recuperación / PKCE ──
   useEffect(() => {
+    const info = leerHashAuth()
+    if (info.tipo === 'error') {
+      setErrorEnlace({ codigo: info.codigo, descripcion: info.descripcion })
+      limpiarHashAuth()
+    } else if (info.tipo === 'recovery' || info.tipo === 'pkce') {
+      setEsRecuperacion(true)
+    }
+
     const hash = window.location.hash
     const searchParams = new URLSearchParams(window.location.search)
     const isRecoveryHash = hash.includes('access_token') && hash.includes('type=recovery')
@@ -115,9 +123,20 @@ function App() {
 
     const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
       setSesion(session)
-      if (_event === 'PASSWORD_RECOVERY') setEsRecuperacion(true)
+      if (_event === 'PASSWORD_RECOVERY') {
+        setEsRecuperacion(true)
+        limpiarHashAuth()
+      }
     })
     return () => authListener.subscription.unsubscribe()
+  }, [])
+
+  // Salida limpia del modo recuperación (la usa tu ResetPassword)
+  const salirDeRecuperacion = useCallback(() => {
+    setEsRecuperacion(false)
+    setErrorEnlace(null)
+    limpiarHashAuth()
+    sessionStorage.removeItem('last_hash')
   }, [])
 
   useEffect(() => {
@@ -189,13 +208,37 @@ function App() {
     }
   }, [sesion, mostrarAviso, reiniciarTemporizador])
 
+  // ── 1) Enlace muerto/expirado: pantalla explicativa ──
+  if (errorEnlace) {
+    return (
+      <>
+        <Toaster position="top-right" />
+        <EnlaceInvalido
+          codigo={errorEnlace.codigo}
+          descripcion={errorEnlace.descripcion}
+          onReintentar={() => { setErrorEnlace(null); setPantalla('forgot') }}
+          onLogin={() => { setErrorEnlace(null); setPantalla('') }}
+        />
+      </>
+    )
+  }
+
+  // ── 2) Modo recuperación: ResetPassword AUNQUE ya exista sesión ──
+  if (esRecuperacion) {
+    return (
+      <>
+        <Toaster position="top-right" />
+        <ResetPassword setPantalla={setPantalla} onFinRecuperacion={salirDeRecuperacion} />
+      </>
+    )
+  }
+
   if (!sesion) {
     return (
-      <ErrorBoundary key={esRecuperacion ? 'reset' : pantalla || 'login'}>
+      <ErrorBoundary key={pantalla || 'login'}>
         <Suspense fallback={<CargandoModulo texto="Cargando…" />}>
-          {esRecuperacion && <ResetPassword />}
-          {!esRecuperacion && pantalla === 'forgot' && <ForgotPassword setPantalla={setPantalla} />}
-          {!esRecuperacion && pantalla !== 'forgot' && <Login setPantalla={setPantalla} />}
+          {pantalla === 'forgot' && <ForgotPassword setPantalla={setPantalla} />}
+          {pantalla !== 'forgot' && <Login setPantalla={setPantalla} />}
         </Suspense>
       </ErrorBoundary>
     )
@@ -237,6 +280,20 @@ function App() {
           {pantallaAccesible === 'usuarios' && <GestionUsuarios setPantalla={setPantalla} />}
           {pantallaAccesible === 'precios_menu' && <GestionPrecios setPantalla={setPantalla} rol={rol} permisos={permisos} />}
           {pantallaAccesible === 'stock_menu' && <GestionStock setPantalla={setPantalla} rol={rol} permisos={permisos} />}
+
+          {/* ✅ Bug 1: pantalla de cuenta con encabezado propio (fuera del navbar Precintos) */}
+          {pantallaAccesible === 'cambiar-password' && (
+            <div>
+              <header style={{ width: '100%', padding: '18px 40px', display: 'flex', alignItems: 'center', gap: '15px', background: 'linear-gradient(118deg,#001B5E 0%,#0033A0 45%,#0057D8 78%,#00AEEF 100%)', borderBottom: '3px solid #00AEEF' }}>
+                <button onClick={() => setPantalla('')} style={{ background: 'rgba(255,255,255,0.14)', border: '1px solid rgba(255,255,255,0.6)', color: 'white', padding: '6px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: '13px', fontWeight: 'bold' }}>← Volver</button>
+                <div style={{ width: '46px', height: '46px', display: 'grid', placeItems: 'center', fontSize: '22px', borderRadius: '12px', background: 'linear-gradient(145deg,#00AEEF,#0057D8)' }}>🔒</div>
+                <h1 style={{ margin: 0, color: 'white', fontSize: '24px', fontWeight: 900 }}>Mi Cuenta · Cambiar Contraseña</h1>
+              </header>
+              <div style={{ paddingTop: 20, paddingBottom: 40 }}>
+                <CambiarPassword />
+              </div>
+            </div>
+          )}
         </Suspense>
       </ErrorBoundary>
 
@@ -255,7 +312,6 @@ function App() {
                 {pantallaAccesible === 'bitacora' && <Bitacora />}
                 {pantallaAccesible === 'conciliacion' && <Conciliacion />}
                 {pantallaAccesible === 'proyeccion' && <ProyeccionDemanda />}
-                {pantallaAccesible === 'cambiar-password' && <CambiarPassword />}
                 {pantallaAccesible === 'plantas' && <GestionPlantas />}
                 {pantallaAccesible === 'respaldos' && <PanelRespaldos />}
               </Suspense>
