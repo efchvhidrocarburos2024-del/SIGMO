@@ -1,4 +1,4 @@
-// Lee el hash/query que Supabase deja al redirigir (recovery, error o code PKCE)
+// Lee lo que Supabase deja en la URL al redirigir (error, recovery o code PKCE)
 export function leerHashAuth() {
   const hash = new URLSearchParams((window.location.hash || '').replace(/^#/, ''))
   const query = new URLSearchParams(window.location.search || '')

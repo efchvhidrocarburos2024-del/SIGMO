@@ -14,7 +14,7 @@ import EnlaceInvalido from './components/EnlaceInvalido'
 import { leerHashAuth, limpiarHashAuth } from './utils/authHash'
 
 // MÓDULOS (lazy)
-const ForgotPassword = lazy(() => import('./components/ForgotPassword'))
+const RecuperarCodigo = lazy(() => import('./components/RecuperarCodigo'))
 const RegistroLotes = lazy(() => import('./components/RegistroLotes'))
 const RegistroViajes = lazy(() => import('./components/RegistroViajes'))
 const Excepciones = lazy(() => import('./components/Excepciones'))
@@ -131,7 +131,6 @@ function App() {
     return () => authListener.subscription.unsubscribe()
   }, [])
 
-  // Salida limpia del modo recuperación (la usa tu ResetPassword)
   const salirDeRecuperacion = useCallback(() => {
     setEsRecuperacion(false)
     setErrorEnlace(null)
@@ -208,7 +207,7 @@ function App() {
     }
   }, [sesion, mostrarAviso, reiniciarTemporizador])
 
-  // ── 1) Enlace muerto/expirado: pantalla explicativa ──
+  // ── 1) Enlace muerto/expirado ──
   if (errorEnlace) {
     return (
       <>
@@ -223,7 +222,7 @@ function App() {
     )
   }
 
-  // ── 2) Modo recuperación: ResetPassword AUNQUE ya exista sesión ──
+  // ── 2) Modo recuperación (código validado o enlace vivo): ResetPassword ──
   if (esRecuperacion) {
     return (
       <>
@@ -237,7 +236,7 @@ function App() {
     return (
       <ErrorBoundary key={pantalla || 'login'}>
         <Suspense fallback={<CargandoModulo texto="Cargando…" />}>
-          {pantalla === 'forgot' && <ForgotPassword setPantalla={setPantalla} />}
+          {pantalla === 'forgot' && <RecuperarCodigo setPantalla={setPantalla} onVerificado={() => setEsRecuperacion(true)} />}
           {pantalla !== 'forgot' && <Login setPantalla={setPantalla} />}
         </Suspense>
       </ErrorBoundary>
@@ -281,7 +280,6 @@ function App() {
           {pantallaAccesible === 'precios_menu' && <GestionPrecios setPantalla={setPantalla} rol={rol} permisos={permisos} />}
           {pantallaAccesible === 'stock_menu' && <GestionStock setPantalla={setPantalla} rol={rol} permisos={permisos} />}
 
-          {/* ✅ Bug 1: pantalla de cuenta con encabezado propio (fuera del navbar Precintos) */}
           {pantallaAccesible === 'cambiar-password' && (
             <div>
               <header style={{ width: '100%', padding: '18px 40px', display: 'flex', alignItems: 'center', gap: '15px', background: 'linear-gradient(118deg,#001B5E 0%,#0033A0 45%,#0057D8 78%,#00AEEF 100%)', borderBottom: '3px solid #00AEEF' }}>
