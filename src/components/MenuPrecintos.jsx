@@ -4,29 +4,30 @@ import { PERMISOS_PRECINTOS, tienePermiso } from '../utils/permisos'
 
 // ══ PALETA CORPORATIVA PETROAMÉRICA — BANNER ═
 const AZUL_PROFUNDO = '#001B5E'
-const AZUL_CORPORATIVO = '#0033A0'   // ← color principal del logo
+const AZUL_CORPORATIVO = '#0033A0'
 const AZUL_MEDIO = '#0057D8'
-const CYAN = '#00AEEF'               // ← acento / línea inferior
+const CYAN = '#00AEEF'
 const BLANCO = '#FFFFFF'
 
 export default function MenuPrecintos({ setPantalla, rol, permisos }) {
+  // ✅ Enfoque 1: Todo verbos de acción en imperativo
   const opciones = [
-    { id: 'lotes',        titulo: 'Registro de Lotes',       icono: '📝', desc: 'Ingreso de nuevos lotes de precintos.',   roles: PERMISOS_PRECINTOS.LOTES,        permiso: 'lotes' },
-    { id: 'admin',        titulo: 'Registrar Viajes (SCOP)', icono: '🚚', desc: 'Asignación de precintos a viajes.',       roles: PERMISOS_PRECINTOS.VIAJES,       permiso: 'viajes' },
-    { id: 'excepciones',  titulo: 'Excepciones',             icono: '⚠️', desc: 'Gestión de casos especiales.',            roles: PERMISOS_PRECINTOS.EXCEPCIONES,  permiso: 'viajes' },
-    { id: 'precintos',    titulo: 'Listado de Precintos',    icono: '🔎', desc: 'Inventario y estado de precintos.',       roles: PERMISOS_PRECINTOS.PRECINTOS,    permiso: 'precintos' },
-    { id: 'dashboard',    titulo: 'Dashboard',               icono: '📊', desc: 'Métricas y panel de control.',            roles: PERMISOS_PRECINTOS.DASHBOARD,    permiso: 'dashboard' },
-    { id: 'reportes',     titulo: 'Reportes',                icono: '📑', desc: 'Exportación de datos a Excel y PDF.',     roles: PERMISOS_PRECINTOS.REPORTES,     permiso: 'dashboard' },
-    { id: 'conciliacion', icono: '⚖️', titulo: 'Conciliación', desc: 'Cruce de información de viajes.',                    roles: PERMISOS_PRECINTOS.CONCILIACION, permiso: 'conciliacion' },
-    { id: 'proyeccion',   titulo: 'Proyección Demanda',      icono: '🔮', desc: 'Estimación de uso futuro.',               roles: PERMISOS_PRECINTOS.PROYECCION,   permiso: 'proyeccion' },
-    { id: 'bitacora',     titulo: 'Bitácora',                icono: '📜', desc: 'Historial de acciones del sistema.',      roles: PERMISOS_PRECINTOS.BITACORA,     permiso: 'bitacora' },
-    { id: 'plantas',      titulo: 'Config. Plantas',         icono: '🏭', desc: 'Administración de terminales.',           roles: PERMISOS_PRECINTOS.PLANTAS,      permiso: 'plantas' },
-    { id: 'respaldos',    titulo: 'Respaldos',               icono: '💾', desc: 'Gestión de copias de seguridad.',         roles: PERMISOS_PRECINTOS.RESPALDOS,    permiso: 'respaldos' },
+    { id: 'lotes',        titulo: 'Registrar Lotes',      icono: '📝', desc: 'Ingreso de nuevos lotes de precintos.',        roles: PERMISOS_PRECINTOS.LOTES,        permiso: 'lotes' },
+    { id: 'admin',        titulo: 'Registrar Viajes',     icono: '🚚', desc: 'Asignación de precintos a viajes SCOP.',       roles: PERMISOS_PRECINTOS.VIAJES,       permiso: 'viajes' },
+    { id: 'excepciones',  titulo: 'Gestionar Excepciones', icono: '⚠️', desc: 'Atención de casos especiales de viaje.',       roles: PERMISOS_PRECINTOS.EXCEPCIONES,  permiso: 'viajes' },
+    { id: 'precintos',    titulo: 'Consultar Precintos',  icono: '🔎', desc: 'Revisa inventario y estado por correlativo.',  roles: PERMISOS_PRECINTOS.PRECINTOS,    permiso: 'precintos' },
+    { id: 'dashboard',    titulo: 'Ver Dashboard',        icono: '📊', desc: 'Panel de control y métricas del módulo.',      roles: PERMISOS_PRECINTOS.DASHBOARD,    permiso: 'dashboard' },
+    { id: 'reportes',     titulo: 'Exportar Reportes',    icono: '📑', desc: 'Descarga reportes a Excel y PDF.',              roles: PERMISOS_PRECINTOS.REPORTES,     permiso: 'dashboard' },
+    { id: 'conciliacion', titulo: 'Conciliar Viajes',     icono: '⚖️', desc: 'Cruce de información SCOP vs físico.',          roles: PERMISOS_PRECINTOS.CONCILIACION, permiso: 'conciliacion' },
+    { id: 'proyeccion',   titulo: 'Proyectar Demanda',    icono: '🔮', desc: 'Estima el uso futuro de precintos.',            roles: PERMISOS_PRECINTOS.PROYECCION,   permiso: 'proyeccion' },
+    { id: 'bitacora',     titulo: 'Revisar Bitácora',     icono: '📜', desc: 'Historial de acciones del sistema.',            roles: PERMISOS_PRECINTOS.BITACORA,     permiso: 'bitacora' },
+    { id: 'plantas',      titulo: 'Configurar Plantas',   icono: '🏭', desc: 'Administración de plantas y terminales.',       roles: PERMISOS_PRECINTOS.PLANTAS,      permiso: 'plantas' },
+    { id: 'respaldos',    titulo: 'Gestionar Respaldos',  icono: '💾', desc: 'Copias de seguridad del sistema.',              roles: PERMISOS_PRECINTOS.RESPALDOS,    permiso: 'respaldos' },
   ]
 
   return (
     <>
-      {/* ✅ Banner fuera del contenedor limitado para ocupar TODO el ancho */}
+      {/* Banner */}
       <header
         style={{
           width: '100%',
@@ -39,8 +40,8 @@ export default function MenuPrecintos({ setPantalla, rol, permisos }) {
           boxShadow: '0 6px 18px rgba(0,27,94,0.25)',
         }}
       >
-        <Boton 
-          variante="outline" 
+        <Boton
+          variante="outline"
           onClick={() => setPantalla('')}
           style={{
             background: 'rgba(255,255,255,0.14)',
@@ -55,13 +56,12 @@ export default function MenuPrecintos({ setPantalla, rol, permisos }) {
         >
           ← SIGMO
         </Boton>
-        
-        {/* ✅ Icono al lado izquierdo del título */}
-        <div style={{ 
-          width: '52px', 
-          height: '52px', 
-          display: 'grid', 
-          placeItems: 'center', 
+
+        <div style={{
+          width: '52px',
+          height: '52px',
+          display: 'grid',
+          placeItems: 'center',
           fontSize: '26px',
           borderRadius: '14px',
           background: `linear-gradient(145deg, ${CYAN}, ${AZUL_MEDIO})`,
@@ -70,13 +70,13 @@ export default function MenuPrecintos({ setPantalla, rol, permisos }) {
         }}>
           📦
         </div>
-        
+
         <h1 style={{ margin: 0, color: BLANCO, fontSize: '28px', fontWeight: '900' }}>
           Gestión de Precintos
         </h1>
       </header>
 
-      {/* ✅ Contenedor principal SIN maxWidth para evitar espacios laterales */}
+      {/* Contenedor principal */}
       <div className="page-container" style={{ padding: '0 20px' }}>
         <PageHeader
           titulo="¿Qué deseas hacer hoy?"
