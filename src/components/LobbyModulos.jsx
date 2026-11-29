@@ -26,11 +26,15 @@ export default function LobbyModulos({ sesion, cerrarSesion, setPantalla, rol, p
     { id: 'catalogos', icono: '⚙️', titulo: 'Catálogos Maestros', desc: 'Proveedores, productos, terminales y usuarios.', roles: ACCESO_LOBBY.CATALOGOS, permiso: 'mod_catalogos' },
     { id: 'precios_menu', icono: '💰', titulo: 'Precios, Topes & Cotización', desc: 'Consulta y gestión de listas de precios, topes y cotizaciones.', roles: ACCESO_LOBBY.PRECIOS, permiso: 'mod_precios' },
     { id: 'stock_menu', icono: '📊', titulo: 'Control de Stock', desc: 'Registra, reasigna y gestiona cuotas de galonaje.', roles: ACCESO_LOBBY.STOCK, permiso: 'mod_stock' },
-    { id: 'flota', icono: '🚛', titulo: 'Gestión de Flota', desc: 'Control de vehículos y conductores.', roles: [], permiso: '' },
-    { id: 'bi', icono: '📊', titulo: 'Business Intelligence', desc: 'Dashboards avanzados y KPIs.', roles: [], permiso: '' },
+    // Módulos aún no construidos: solo los ve ADMIN_SISTEMA como "Próximamente"
+    { id: 'flota', icono: '🚛', titulo: 'Gestión de Flota', desc: 'Control de vehículos y conductores.', roles: [], permiso: '', proximo: true },
+    { id: 'bi', icono: '📈', titulo: 'Business Intelligence', desc: 'Dashboards avanzados y KPIs.', roles: [], permiso: '', proximo: true },
   ]
 
   const esVisible = (m) => m.roles.includes(rol) || (m.permiso && permisos.includes(m.permiso))
+  const esProximoParaAdmin = (m) => m.proximo && rol === 'admin_sistema'
+  const tarjetas = modulos.filter((m) => esVisible(m) || esProximoParaAdmin(m))
+  const accesibles = tarjetas.filter((m) => esVisible(m)).length
 
   return (
     <div style={{ minHeight: '100vh', backgroundColor: '#F3F4F6' }}>
@@ -58,28 +62,42 @@ export default function LobbyModulos({ sesion, cerrarSesion, setPantalla, rol, p
       <main style={{ padding: '40px 20px', maxWidth: '1200px', margin: '0 auto' }}>
         <div style={{ textAlign: 'center', marginBottom: '40px' }}>
           <h2 style={{ color: AZUL_CORPORATIVO, fontSize: '28px', marginBottom: '10px', fontWeight: '900' }}>Bienvenido a SIGMO</h2>
-          <p style={{ color: '#6B7280', fontSize: '15px' }}>Selecciona el módulo que deseas</p>
+          <p style={{ color: '#6B7280', fontSize: '15px' }}>
+            {accesibles > 0
+              ? `Tienes acceso a ${accesibles} módulo${accesibles === 1 ? '' : 's'}. Selecciona el que deseas usar.`
+              : 'Selecciona el módulo que deseas'}
+          </p>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '25px' }}>
-          {modulos.map((modulo) => {
-            const esActivo = esVisible(modulo)
-            return (
-              <div
-                key={modulo.id}
-                style={cardStyle(esActivo)}
-                onMouseEnter={(e) => { if (esActivo) { e.currentTarget.style.transform = 'translateY(-4px)'; e.currentTarget.style.boxShadow = '0 10px 24px rgba(0,51,160,0.18)'; e.currentTarget.style.borderColor = AZUL_CORPORATIVO } }}
-                onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = esActivo ? '0 4px 6px rgba(0,0,0,0.08)' : 'none'; e.currentTarget.style.borderColor = esActivo ? 'transparent' : '#e5e7eb' }}
-                onClick={() => esActivo && setPantalla(modulo.id)}
-              >
-                <div style={{ fontSize: '50px', marginBottom: '15px' }}>{modulo.icono}</div>
-                <h3 style={{ color: esActivo ? AZUL_CORPORATIVO : GRIS_INACTIVO, marginBottom: '10px', fontSize: '18px', fontWeight: 'bold' }}>{modulo.titulo}</h3>
-                <p style={{ color: '#6B7280', fontSize: '13px', marginBottom: '20px', lineHeight: '1.4' }}>{modulo.desc}</p>
-                <button style={btnStyle(esActivo)}>{esActivo ? 'Entrar al Módulo' : 'Próximamente'}</button>
-              </div>
-            )
-          })}
-        </div>
+        {tarjetas.length === 0 ? (
+          <div style={{ textAlign: 'center', padding: '60px 20px', background: 'white', borderRadius: '12px', border: '2px dashed #D1D5DB' }}>
+            <div style={{ fontSize: '50px', marginBottom: '15px' }}>🔒</div>
+            <h3 style={{ color: '#374151', fontSize: '18px', marginBottom: '8px' }}>Tu rol no tiene módulos asignados</h3>
+            <p style={{ color: '#6B7280', fontSize: '14px' }}>
+              Contacta al administrador del sistema para solicitar accesos.
+            </p>
+          </div>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '25px' }}>
+            {tarjetas.map((modulo) => {
+              const esActivo = esVisible(modulo)
+              return (
+                <div
+                  key={modulo.id}
+                  style={cardStyle(esActivo)}
+                  onMouseEnter={(e) => { if (esActivo) { e.currentTarget.style.transform = 'translateY(-4px)'; e.currentTarget.style.boxShadow = '0 10px 24px rgba(0,51,160,0.18)'; e.currentTarget.style.borderColor = AZUL_CORPORATIVO } }}
+                  onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = esActivo ? '0 4px 6px rgba(0,0,0,0.08)' : 'none'; e.currentTarget.style.borderColor = esActivo ? 'transparent' : '#e5e7eb' }}
+                  onClick={() => esActivo && setPantalla(modulo.id)}
+                >
+                  <div style={{ fontSize: '50px', marginBottom: '15px' }}>{modulo.icono}</div>
+                  <h3 style={{ color: esActivo ? AZUL_CORPORATIVO : GRIS_INACTIVO, marginBottom: '10px', fontSize: '18px', fontWeight: 'bold' }}>{modulo.titulo}</h3>
+                  <p style={{ color: '#6B7280', fontSize: '13px', marginBottom: '20px', lineHeight: '1.4' }}>{modulo.desc}</p>
+                  <button style={btnStyle(esActivo)}>{esActivo ? 'Entrar al Módulo' : 'Próximamente'}</button>
+                </div>
+              )
+            })}
+          </div>
+        )}
       </main>
     </div>
   )
