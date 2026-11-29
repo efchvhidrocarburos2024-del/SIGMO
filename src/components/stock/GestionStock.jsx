@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../../supabase'
+import toast from 'react-hot-toast'
 
 import RegistrarCuota from './RegistrarCuota'
 import RegistrarBDC from './RegistrarBDC'
@@ -57,6 +58,30 @@ export default function GestionStock({ setPantalla, rol, permisos = [] }) {
     if (vista === 'menu') contarPendientes()
   }, [vista, contarPendientes])
 
+  // ── Aviso a asesores cuya cuota fue reasignada por el jefe en las últimas 24 h ──
+  useEffect(() => {
+    const avisar = async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession()
+        if (!session) return
+        const desde = new Date(Date.now() - 24 * 3600 * 1000).toISOString()
+        const { data } = await supabase
+          .from('cuotas_historial')
+          .select('lote_id, cuotas ( id_asesor )')
+          .eq('accion', 'REASIGNACION')
+          .not('lote_id', 'is', null)
+          .gte('created_at', desde)
+        const n = new Set((data || []).filter((h) => h.cuotas?.id_asesor === session.user.id).map((h) => h.lote_id)).size
+        if (n > 0) {
+          toast(`Tu cuota fue reasignada en ${n} movimiento(s) del jefe en las últimas 24 h. Revisa tu historial.`, { icon: '🔁', duration: 6000 })
+        }
+      } catch (e) {
+        console.warn('No se pudo verificar reasignaciones recientes:', e?.message)
+      }
+    }
+    avisar()
+  }, [])
+
   const propsTarjeta = (id) => ({
     onMouseEnter: () => setHoverCard(id),
     onMouseLeave: () => setHoverCard(null),
@@ -74,8 +99,9 @@ export default function GestionStock({ setPantalla, rol, permisos = [] }) {
     ['admin_sistema','admin_planta','jefe_operaciones','analista_operaciones'].includes(rol)
   const puedeSolicitar = permisos.includes('solicitar_stock') ||
     ['admin_sistema','asesor_comercial','analista_comercial','jefe_comercial'].includes(rol)
+  // ✅ Potestad de reasignación: solo Jefe Comercial, Jefe Pricing y Admin (contingencia)
   const puedeReasignar = permisos.includes('reasignar_stock') ||
-    ['admin_sistema','jefe_operaciones','jefe_pricing','jefe_comercial'].includes(rol)
+    ['jefe_comercial','jefe_pricing','admin_sistema'].includes(rol)
   const puedeConsultar = permisos.includes('consultar_stock') || permisos.includes('mod_stock') ||
     ['admin_sistema','admin_planta','jefe_operaciones','analista_operaciones','asesor_comercial','analista_comercial','jefe_comercial','jefe_pricing','auditor'].includes(rol)
 
@@ -145,9 +171,9 @@ export default function GestionStock({ setPantalla, rol, permisos = [] }) {
             )}
             {puedeReasignar && (
               <div onClick={() => setVista('reasignar')} {...propsTarjeta('reasignar')}>
-                <div style={{ fontSize: '50px', marginBottom: '15px' }}>🔁</div>
+                <div style={{ fontSize: '50px', marginBottom: '15px' }}>⚖️</div>
                 <h3 style={{ color: AZUL_CORPORATIVO, marginBottom: '10px', fontSize: '18px' }}>Reasignar Cuota</h3>
-                <p style={{ color: 'var(--text-light)', fontSize: '13px' }}>Reasigna galones entre cuotas existentes.</p>
+                <p style={{ color: 'var(--text-light)', fontSize: '13px' }}>Consola de rebalanceo del Jefe Comercial.</p>
               </div>
             )}
             <div onClick={() => setVista('historial')} {...propsTarjeta('historial')}>
