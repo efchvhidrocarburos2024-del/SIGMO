@@ -6,6 +6,9 @@ import { registrarEvento } from '../utils/bitacora'
 const AZUL = '#0033A0'
 const COOLDOWN = 60
 const MAX_INTENTOS = 5
+// Supabase permite OTP de 6 a 10 dígitos según el proyecto; aceptamos el rango completo.
+const DIGITOS_MIN = 6
+const DIGITOS_MAX = 10
 
 export default function RecuperarCodigo({ setPantalla, onVerificado }) {
   const [paso, setPaso] = useState(1)
@@ -31,6 +34,7 @@ export default function RecuperarCodigo({ setPantalla, onVerificado }) {
   }
 
   const validarEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)
+  const codigoValido = (c) => new RegExp(`^\\d{${DIGITOS_MIN},${DIGITOS_MAX}}$`).test(c)
 
   const enviarCodigo = async (e) => {
     e && e.preventDefault()
@@ -54,13 +58,13 @@ export default function RecuperarCodigo({ setPantalla, onVerificado }) {
     setIntentos(0)
     setCodigo('')
     iniciarCooldown()
-    toast.success('Si el correo está registrado, te enviamos un código de 6 dígitos.')
+    toast.success('Si el correo está registrado, te enviamos un código de validación.')
   }
 
   const verificarCodigo = async (e) => {
     e.preventDefault()
     setError('')
-    if (!/^\d{6}$/.test(codigo)) return setError('El código debe tener 6 dígitos.')
+    if (!codigoValido(codigo)) return setError(`El código debe tener entre ${DIGITOS_MIN} y ${DIGITOS_MAX} dígitos.`)
     if (intentos >= MAX_INTENTOS) return setError('Demasiados intentos. Reenvía un código nuevo.')
     setCargando(true)
     const { error } = await supabase.auth.verifyOtp({ email: email.trim(), token: codigo, type: 'email' })
@@ -86,7 +90,7 @@ export default function RecuperarCodigo({ setPantalla, onVerificado }) {
         <img src="/logo-p.png" alt="Logo" onError={(e) => { e.currentTarget.style.display = 'none' }} style={{ height: '72px', margin: '0 auto 6px', display: 'block' }} />
         <h1 style={{ margin: '0 0 4px', fontSize: '24px', fontWeight: 900, color: AZUL }}>Recuperar Contraseña</h1>
         <p style={{ margin: '0 0 20px', fontSize: '13px', color: '#6b7280' }}>
-          {paso === 1 ? 'Te enviaremos un código de validación a tu correo.' : `Ingresa el código de 6 dígitos enviado a ${email}.`}
+          {paso === 1 ? 'Te enviaremos un código de validación a tu correo.' : `Ingresa el código de validación enviado a ${email}.`}
         </p>
 
         {error && (
@@ -105,10 +109,10 @@ export default function RecuperarCodigo({ setPantalla, onVerificado }) {
           <form onSubmit={verificarCodigo} style={{ textAlign: 'left' }}>
             <label style={{ display: 'block', marginBottom: '8px', fontWeight: 'bold', fontSize: '14px', textAlign: 'center' }}>Código de validación *</label>
             <input
-              type="text" inputMode="numeric" maxLength={6} value={codigo}
-              onChange={(e) => setCodigo(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              placeholder="••••••" autoComplete="one-time-code"
-              style={{ ...inputStyle, marginBottom: '18px', textAlign: 'center', fontSize: '22px', letterSpacing: '8px', fontWeight: 800 }}
+              type="text" inputMode="numeric" maxLength={DIGITOS_MAX} value={codigo}
+              onChange={(e) => setCodigo(e.target.value.replace(/\D/g, '').slice(0, DIGITOS_MAX))}
+              placeholder="••••••••" autoComplete="one-time-code"
+              style={{ ...inputStyle, marginBottom: '18px', textAlign: 'center', fontSize: '22px', letterSpacing: '6px', fontWeight: 800 }}
             />
             <button type="submit" disabled={cargando || intentos >= MAX_INTENTOS} style={{ width: '100%', padding: '14px', borderRadius: '8px', border: 'none', backgroundColor: AZUL, color: '#fff', fontSize: '15px', fontWeight: 'bold', cursor: cargando || intentos >= MAX_INTENTOS ? 'not-allowed' : 'pointer', opacity: cargando || intentos >= MAX_INTENTOS ? 0.7 : 1 }}>
               {cargando ? '⏳ Validando…' : '✅ Validar código'}
