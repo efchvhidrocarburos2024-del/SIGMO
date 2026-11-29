@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../../supabase'
 
 import RegistrarCuota from './RegistrarCuota'
@@ -29,10 +29,33 @@ export default function GestionStock({ setPantalla, rol, permisos = [] }) {
   const [vista, setVista] = useState('menu')
   const [hoverCard, setHoverCard] = useState(null)
   const [sesion, setSesion] = useState(null)
+  const [pendientesBandeja, setPendientesBandeja] = useState(0)
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSesion(data?.session || null))
   }, [])
+
+  // ── Contador de requerimientos pendientes donde yo soy el cedente ──
+  const contarPendientes = useCallback(async () => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) return
+      const hoy = new Date().toISOString().slice(0, 10)
+      const { data } = await supabase
+        .from('cuotas_solicitudes')
+        .select('id, cuotas:cuotas!id_cuota_origen ( fecha_fin )')
+        .eq('estado', 'pendiente')
+        .eq('id_asesor_cedente', session.user.id)
+      setPendientesBandeja((data || []).filter((s) => !s.cuotas || s.cuotas.fecha_fin >= hoy).length)
+    } catch (e) {
+      console.warn('No se pudo contar pendientes:', e?.message)
+    }
+  }, [])
+
+  // Recalcular al montar y cada vez que se vuelve al menú
+  useEffect(() => {
+    if (vista === 'menu') contarPendientes()
+  }, [vista, contarPendientes])
 
   const propsTarjeta = (id) => ({
     onMouseEnter: () => setHoverCard(id),
@@ -102,8 +125,22 @@ export default function GestionStock({ setPantalla, rol, permisos = [] }) {
             {puedeSolicitar && (
               <div onClick={() => setVista('solicitar_ceder')} {...propsTarjeta('solicitar_ceder')}>
                 <div style={{ fontSize: '50px', marginBottom: '15px' }}>🤝</div>
-                <h3 style={{ color: AZUL_CORPORATIVO, marginBottom: '10px', fontSize: '18px' }}>Solicitar / Ceder</h3>
-                <p style={{ color: 'var(--text-light)', fontSize: '13px' }}>Gestiona solicitudes y cesiones de cuota.</p>
+                <h3 style={{ color: AZUL_CORPORATIVO, marginBottom: '10px', fontSize: '18px' }}>
+                  Solicitar / Ceder
+                  {pendientesBandeja > 0 && (
+                    <span style={{
+                      marginLeft: '8px', background: '#DC2626', color: 'white', borderRadius: '999px',
+                      fontSize: '11px', fontWeight: 900, padding: '2px 8px', verticalAlign: 'middle',
+                    }}>
+                      {pendientesBandeja}
+                    </span>
+                  )}
+                </h3>
+                <p style={{ color: 'var(--text-light)', fontSize: '13px' }}>
+                  {pendientesBandeja > 0
+                    ? `Tienes ${pendientesBandeja} requerimiento(s) por responder.`
+                    : 'Gestiona solicitudes y cesiones de cuota.'}
+                </p>
               </div>
             )}
             {puedeReasignar && (
