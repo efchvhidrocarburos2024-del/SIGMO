@@ -13,13 +13,13 @@ export default function MenuPrecintos({ setPantalla, rol, permisos }) {
   const opciones = [
     { id: 'lotes',        titulo: 'Registro de Lotes',       icono: '📝', desc: 'Ingreso de nuevos lotes de precintos.',   roles: PERMISOS_PRECINTOS.LOTES,        permiso: 'lotes' },
     { id: 'admin',        titulo: 'Registrar Viajes (SCOP)', icono: '🚚', desc: 'Asignación de precintos a viajes.',       roles: PERMISOS_PRECINTOS.VIAJES,       permiso: 'viajes' },
-    { id: 'excepciones',  titulo: 'Excepciones',             icono: '️', desc: 'Gestión de casos especiales.',            roles: PERMISOS_PRECINTOS.EXCEPCIONES,  permiso: 'viajes' },
-    { id: 'precintos',    titulo: 'Listado de Precintos',    icono: '', desc: 'Inventario y estado de precintos.',       roles: PERMISOS_PRECINTOS.PRECINTOS,    permiso: 'precintos' },
+    { id: 'excepciones',  titulo: 'Excepciones',             icono: '⚠️', desc: 'Gestión de casos especiales.',            roles: PERMISOS_PRECINTOS.EXCEPCIONES,  permiso: 'viajes' },
+    { id: 'precintos',    titulo: 'Listado de Precintos',    icono: '🔎', desc: 'Inventario y estado de precintos.',       roles: PERMISOS_PRECINTOS.PRECINTOS,    permiso: 'precintos' },
     { id: 'dashboard',    titulo: 'Dashboard',               icono: '📊', desc: 'Métricas y panel de control.',            roles: PERMISOS_PRECINTOS.DASHBOARD,    permiso: 'dashboard' },
-    { id: 'reportes',     titulo: 'Reportes',                icono: '', desc: 'Exportación de datos a Excel y PDF.',     roles: PERMISOS_PRECINTOS.REPORTES,     permiso: 'dashboard' },
-    { id: 'conciliacion', titulo: 'Conciliación',            icono: '', desc: 'Cruce de información de viajes.',         roles: PERMISOS_PRECINTOS.CONCILIACION, permiso: 'conciliacion' },
+    { id: 'reportes',     titulo: 'Reportes',                icono: '📑', desc: 'Exportación de datos a Excel y PDF.',     roles: PERMISOS_PRECINTOS.REPORTES,     permiso: 'dashboard' },
+    { id: 'conciliacion', icono: '⚖️', titulo: 'Conciliación', desc: 'Cruce de información de viajes.',                    roles: PERMISOS_PRECINTOS.CONCILIACION, permiso: 'conciliacion' },
     { id: 'proyeccion',   titulo: 'Proyección Demanda',      icono: '🔮', desc: 'Estimación de uso futuro.',               roles: PERMISOS_PRECINTOS.PROYECCION,   permiso: 'proyeccion' },
-    { id: 'bitacora',     titulo: 'Bitácora',                icono: '', desc: 'Historial de acciones del sistema.',      roles: PERMISOS_PRECINTOS.BITACORA,     permiso: 'bitacora' },
+    { id: 'bitacora',     titulo: 'Bitácora',                icono: '📜', desc: 'Historial de acciones del sistema.',      roles: PERMISOS_PRECINTOS.BITACORA,     permiso: 'bitacora' },
     { id: 'plantas',      titulo: 'Config. Plantas',         icono: '🏭', desc: 'Administración de terminales.',           roles: PERMISOS_PRECINTOS.PLANTAS,      permiso: 'plantas' },
     { id: 'respaldos',    titulo: 'Respaldos',               icono: '💾', desc: 'Gestión de copias de seguridad.',         roles: PERMISOS_PRECINTOS.RESPALDOS,    permiso: 'respaldos' },
   ]
@@ -56,7 +56,7 @@ export default function MenuPrecintos({ setPantalla, rol, permisos }) {
           ← SIGMO
         </Boton>
         
-        {/* ✅ Icono  al lado izquierdo del título */}
+        {/* ✅ Icono al lado izquierdo del título */}
         <div style={{ 
           width: '52px', 
           height: '52px', 
@@ -115,7 +115,7 @@ export default function MenuPrecintos({ setPantalla, rol, permisos }) {
                     e.currentTarget.style.transform = 'translateY(0)'
                   }}
                 >
-                  <div style={{ fontSize: '40px', marginBottom: '15px' }}>{opc.icono}</div>
+                  <div style={{ fontSize: '40px', marginBottom: '15px', lineHeight: 1 }}>{opc.icono}</div>
                   <h3 style={{ color: AZUL_CORPORATIVO, marginBottom: '10px', fontSize: '18px' }}>{opc.titulo}</h3>
                   <p style={{ color: 'var(--text-light)', fontSize: '13px', margin: 0, lineHeight: '1.4' }}>{opc.desc}</p>
                 </Card>
