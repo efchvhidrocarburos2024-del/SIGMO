@@ -535,7 +535,7 @@ export default function CotizadorPrecios({ archivos, archivosTopes, onVolver, on
       '• Precios puestos en la refinería o terminal',
       '• Precios sujetos a variación sin previo aviso',
       '• Validez de cotización: 1 día hábil solo hoy',
-      '• Montos expresados en nuevos soles por galón',
+      '• Montos expresados en nuevos soles',
       '• Coordinar previamente el stock y horarios de atención',
   ]
   condicionesComerciales.forEach((cond, i) => {
