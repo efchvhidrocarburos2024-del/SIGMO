@@ -97,7 +97,6 @@ export default function RegistroViajes() {
     setResultadosSCOP([])
   }
 
-  // ── Función para cargar productos de un SCOP ──
   const cargarProductosSCOP = async (scopValor, guiaScop) => {
     setBuscandoSCOP(true)
     setErrorPlanta('')
@@ -140,7 +139,6 @@ export default function RegistroViajes() {
     }
   }
 
-  // ── Búsqueda de SCOP con debounce y auto-selección ──
   useEffect(() => {
     if (scopBusqueda.length < 4) {
       setResultadosSCOP([])
@@ -174,7 +172,6 @@ export default function RegistroViajes() {
 
         setResultadosSCOP(scopsUnicos)
 
-        // AUTO-SELECCIÓN: Si hay exactamente 1 coincidencia, seleccionar automáticamente
         if (scopsUnicos.length === 1) {
           setMostrarDropdown(false)
           setScopBusqueda(scopsUnicos[0].scop)
@@ -198,7 +195,6 @@ export default function RegistroViajes() {
     return () => clearTimeout(timer)
   }, [scopBusqueda, idPlanta])
 
-  // ── Selección manual desde dropdown ──
   const seleccionarSCOP = async (scopValor, guia) => {
     setScopBusqueda(scopValor)
     setMostrarDropdown(false)
