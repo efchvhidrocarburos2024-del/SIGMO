@@ -552,16 +552,6 @@ export default function CotizadorPrecios({ archivos, archivosTopes, onVolver, on
       doc.text('_________________________', W - 86, yFirma + 5)
       doc.text('Cliente', W - 86, yFirma + 10)
 
-      // Nota al pie
-      const yNota = yFirma - 10
-      doc.setFontSize(8); doc.setTextColor(100, 100, 100)
-      doc.text(aplicaPercepcion
-        ? 'Precios calculados según fórmula: (Precio SIN IGV × Galones - TOPE × Galones) + IGV (18%) + Percepción (1%).'
-        : 'Precios calculados según fórmula: (Precio SIN IGV × Galones - TOPE × Galones) + IGV (18%).',
-        14, yNota
-      )
-      doc.text(`${totales.count} ítem(s) en esta cotización.`, 14, yNota + 4)
-
       // Footer corporativo con dirección actualizada
       const pageCount = doc.getNumberOfPages()
       for (let i = 1; i <= pageCount; i++) {
