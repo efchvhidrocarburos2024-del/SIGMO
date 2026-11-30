@@ -6,20 +6,9 @@ import { PageHeader, Card, Input, Select, Boton, Spinner } from './ui'
 const AZUL = '#0033A0'
 const ROJO = '#DC2626'
 const VERDE = '#16A34A'
-const AMBAR = '#D97706'
 const GRIS = '#6B7280'
 
-// ═══════════════════════════════════════════════════════════════════
-//  REGISTRO DE VIAJES (SCOP)
-//  - Búsqueda SCOP con debounce (mín. 4 dígitos)
-//  - Validación Planta ↔ GUIA (error rojo si no coinciden)
-//  - Panel de productos con checkboxes informativos
-//  - Validación de stock en tiempo real
-//  - Llamada a RPC fn_registrar_viaje_scop
-// ═══════════════════════════════════════════════════════════════════
-
 export default function RegistroViajes() {
-  // ── Estados de planta y rol ──
   const [plantas, setPlantas] = useState([])
   const [idPlanta, setIdPlanta] = useState('')
   const [nombrePlanta, setNombrePlanta] = useState('')
@@ -28,7 +17,6 @@ export default function RegistroViajes() {
 
   const rolesGlobales = ['admin_sistema', 'analista_operaciones', 'jefe_operaciones', 'jefe_proyecto']
 
-  // ── Estados del buscador SCOP ──
   const [scopBusqueda, setScopBusqueda] = useState('')
   const [scopSeleccionado, setScopSeleccionado] = useState(null)
   const [resultadosSCOP, setResultadosSCOP] = useState([])
@@ -36,20 +24,15 @@ export default function RegistroViajes() {
   const [mostrarDropdown, setMostrarDropdown] = useState(false)
   const [errorPlanta, setErrorPlanta] = useState('')
 
-  // ── Estados de cantidad y stock ──
   const [cantidad, setCantidad] = useState('')
   const [stockDisponible, setStockDisponible] = useState(null)
   const [cargandoStock, setCargandoStock] = useState(false)
   const [errorStock, setErrorStock] = useState('')
 
-  // ── Estados de registro ──
   const [cargando, setCargando] = useState(false)
   const dropdownRef = useRef(null)
   const inputSCOPRef = useRef(null)
 
-  // ═══════════════════════════════════════════════════════════════════
-  //  1. CARGA DE PLANTAS Y PERFIL
-  // ═══════════════════════════════════════════════════════════════════
   useEffect(() => {
     async function cargarPlantas() {
       const { data } = await supabase.from('plantas').select('*').order('nombre')
@@ -111,15 +94,61 @@ export default function RegistroViajes() {
     setScopSeleccionado(null)
     setScopBusqueda('')
     setErrorPlanta('')
+    setResultadosSCOP([])
   }
 
-  // ═══════════════════════════════════════════════════════════════════
-  //  2. BÚSQUEDA DE SCOP CON DEBOUNCE
-  // ═══════════════════════════════════════════════════════════════════
+  // ── Función para cargar productos de un SCOP ──
+  const cargarProductosSCOP = async (scopValor, guiaScop) => {
+    setBuscandoSCOP(true)
+    setErrorPlanta('')
+
+    try {
+      const { data: productos, error } = await supabase
+        .from('tabla_pvo')
+        .select('"PRODUCTO", "GALONAJE", "GUIA"')
+        .eq('"SCOP"', scopValor)
+
+      if (error) throw error
+
+      if (!productos || productos.length === 0) {
+        toast.error('SCOP sin productos registrados')
+        setScopSeleccionado(null)
+        return
+      }
+
+      const plantaSeleccionada = plantas.find(p => p.id_planta === idPlanta)
+      const nombrePlantaSel = plantaSeleccionada?.nombre?.toUpperCase().trim() || ''
+      const guiaUpper = guiaScop?.toUpperCase().trim() || ''
+
+      if (nombrePlantaSel && guiaUpper && nombrePlantaSel !== guiaUpper) {
+        setErrorPlanta(`⛔ El SCOP ${scopValor} corresponde a la planta ${guiaScop}, no a ${plantaSeleccionada?.nombre}`)
+        setScopSeleccionado(null)
+        return
+      }
+
+      setScopSeleccionado({
+        scop: scopValor,
+        guia: guiaScop,
+        productos: productos.map(p => ({ nombre: p.PRODUCTO, galonaje: parseFloat(p.GALONAJE) || 0 })),
+        galonajeTotal: productos.reduce((sum, p) => sum + (parseFloat(p.GALONAJE) || 0), 0)
+      })
+    } catch (err) {
+      console.error('Error cargando productos:', err)
+      toast.error('No se pudieron cargar los productos del SCOP')
+    } finally {
+      setBuscandoSCOP(false)
+    }
+  }
+
+  // ── Búsqueda de SCOP con debounce y auto-selección ──
   useEffect(() => {
     if (scopBusqueda.length < 4) {
       setResultadosSCOP([])
       setMostrarDropdown(false)
+      if (scopSeleccionado && scopSeleccionado.scop !== scopBusqueda) {
+        setScopSeleccionado(null)
+        setErrorPlanta('')
+      }
       return
     }
 
@@ -144,17 +173,37 @@ export default function RegistroViajes() {
         })
 
         setResultadosSCOP(scopsUnicos)
-        setMostrarDropdown(scopsUnicos.length > 0)
+
+        // AUTO-SELECCIÓN: Si hay exactamente 1 coincidencia, seleccionar automáticamente
+        if (scopsUnicos.length === 1) {
+          setMostrarDropdown(false)
+          setScopBusqueda(scopsUnicos[0].scop)
+          await cargarProductosSCOP(scopsUnicos[0].scop, scopsUnicos[0].guia)
+        } else if (scopsUnicos.length > 1) {
+          setMostrarDropdown(true)
+        } else {
+          setMostrarDropdown(false)
+          setScopSeleccionado(null)
+          setErrorPlanta('')
+        }
       } catch (err) {
         console.error('Error buscando SCOP:', err)
         setResultadosSCOP([])
+        setMostrarDropdown(false)
       } finally {
         setBuscandoSCOP(false)
       }
     }, 300)
 
     return () => clearTimeout(timer)
-  }, [scopBusqueda])
+  }, [scopBusqueda, idPlanta])
+
+  // ── Selección manual desde dropdown ──
+  const seleccionarSCOP = async (scopValor, guia) => {
+    setScopBusqueda(scopValor)
+    setMostrarDropdown(false)
+    await cargarProductosSCOP(scopValor, guia)
+  }
 
   useEffect(() => {
     function handleClickOutside(event) {
@@ -168,59 +217,6 @@ export default function RegistroViajes() {
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
 
-  // ═══════════════════════════════════════════════════════════════════
-  //  3. SELECCIÓN DE SCOP → CARGA PRODUCTOS + VALIDACIÓN PLANTA
-  // ═══════════════════════════════════════════════════════════════════
-  const seleccionarSCOP = async (scopValor) => {
-    setBuscandoSCOP(true)
-    setErrorPlanta('')
-    setScopBusqueda(scopValor)
-    setMostrarDropdown(false)
-
-    try {
-      const { data: productos, error } = await supabase
-        .from('tabla_pvo')
-        .select('"PRODUCTO", "GALONAJE", "GUIA"')
-        .eq('"SCOP"', scopValor)
-
-      if (error) throw error
-
-      if (!productos || productos.length === 0) {
-        toast.error('SCOP sin productos registrados')
-        setScopSeleccionado(null)
-        return
-      }
-
-      const guia = productos[0].GUIA
-      const galonajeTotal = productos.reduce((sum, p) => sum + (parseFloat(p.GALONAJE) || 0), 0)
-
-      const plantaSeleccionada = plantas.find(p => p.id_planta === idPlanta)
-      const nombrePlantaSel = plantaSeleccionada?.nombre?.toUpperCase().trim() || ''
-      const guiaUpper = guia?.toUpperCase().trim() || ''
-
-      if (nombrePlantaSel && guiaUpper && nombrePlantaSel !== guiaUpper) {
-        setErrorPlanta(`⛔ El SCOP ${scopValor} corresponde a la planta ${guia}, no a ${plantaSeleccionada?.nombre}`)
-        setScopSeleccionado(null)
-        return
-      }
-
-      setScopSeleccionado({
-        scop: scopValor,
-        guia,
-        productos: productos.map(p => ({ nombre: p.PRODUCTO, galonaje: parseFloat(p.GALONAJE) || 0 })),
-        galonajeTotal
-      })
-    } catch (err) {
-      console.error('Error cargando productos:', err)
-      toast.error('No se pudieron cargar los productos del SCOP')
-    } finally {
-      setBuscandoSCOP(false)
-    }
-  }
-
-  // ═══════════════════════════════════════════════════════════════════
-  //  4. CONSULTA DE STOCK DISPONIBLE
-  // ═══════════════════════════════════════════════════════════════════
   useEffect(() => {
     if (!idPlanta || !cantidad || parseInt(cantidad) <= 0) {
       setStockDisponible(null)
@@ -258,9 +254,6 @@ export default function RegistroViajes() {
     return () => clearTimeout(timer)
   }, [idPlanta, cantidad])
 
-  // ═══════════════════════════════════════════════════════════════════
-  //  5. REGISTRO DE VIAJE
-  // ═══════════════════════════════════════════════════════════════════
   const registrarViaje = async (e) => {
     e.preventDefault()
 
@@ -295,6 +288,7 @@ export default function RegistroViajes() {
         setStockDisponible(null)
         setErrorStock('')
         setErrorPlanta('')
+        setResultadosSCOP([])
       } else {
         toast.error(resultado.error || 'Error al registrar el viaje')
       }
@@ -306,9 +300,6 @@ export default function RegistroViajes() {
     }
   }
 
-  // ═══════════════════════════════════════════════════════════════════
-  //  RENDER
-  // ═══════════════════════════════════════════════════════════════════
   if (cargandoPerfil) return <Spinner />
 
   if (!idPlanta && !rolesGlobales.includes(rol)) {
@@ -342,7 +333,6 @@ export default function RegistroViajes() {
 
       <Card>
         <form onSubmit={registrarViaje}>
-          {/* ── SELECT DE PLANTA ── */}
           {rolesGlobales.includes(rol) ? (
             <Select
               label="Seleccionar Planta *"
@@ -361,7 +351,6 @@ export default function RegistroViajes() {
             </div>
           )}
 
-          {/* ── BUSCADOR DE SCOP ── */}
           <div style={{ position: 'relative', marginBottom: '16px' }}>
             <label style={{ display: 'block', marginBottom: '6px', fontWeight: 700, fontSize: '13px', color: '#374151' }}>
               Código SCOP (11 dígitos) *
@@ -374,10 +363,6 @@ export default function RegistroViajes() {
               onChange={(e) => {
                 const val = e.target.value.replace(/\D/g, '')
                 setScopBusqueda(val)
-                if (scopSeleccionado && val !== scopSeleccionado.scop) {
-                  setScopSeleccionado(null)
-                  setErrorPlanta('')
-                }
               }}
               placeholder="Escribe al menos 4 dígitos..."
               style={{
@@ -392,7 +377,6 @@ export default function RegistroViajes() {
               </div>
             )}
 
-            {/* ── DROPDOWN DE RESULTADOS ── */}
             {mostrarDropdown && resultadosSCOP.length > 0 && (
               <div
                 ref={dropdownRef}
@@ -406,7 +390,7 @@ export default function RegistroViajes() {
                 {resultadosSCOP.map((r, idx) => (
                   <div
                     key={idx}
-                    onClick={() => seleccionarSCOP(r.scop)}
+                    onClick={() => seleccionarSCOP(r.scop, r.guia)}
                     style={{
                       padding: '10px 12px', cursor: 'pointer',
                       borderBottom: idx < resultadosSCOP.length - 1 ? '1px solid #f3f4f6' : 'none',
@@ -423,7 +407,6 @@ export default function RegistroViajes() {
             )}
           </div>
 
-          {/* ── ERROR DE PLANTA ── */}
           {errorPlanta && (
             <div style={{
               marginBottom: '16px', padding: '10px 12px', borderRadius: '8px',
@@ -434,18 +417,17 @@ export default function RegistroViajes() {
             </div>
           )}
 
-          {/* ── PANEL DE PRODUCTOS ── */}
           {scopSeleccionado && !errorPlanta && (
             <div style={{
               marginBottom: '16px', padding: '14px', borderRadius: '8px',
               backgroundColor: '#f0f9ff', border: '1px solid #bae6fd'
             }}>
-              <div style={{ fontSize: '13px', fontWeight: 'bold', color: AZUL, marginBottom: '8px' }}>
+              <div style={{ fontSize: '13px', fontWeight: 'bold', color: AZUL, marginBottom: '8px', textAlign: 'center' }}>
                 📦 SCOP: {scopSeleccionado.scop}
                 <span style={{ marginLeft: '8px', color: VERDE, fontWeight: 'normal' }}>✓ Válido para {nombrePlanta}</span>
               </div>
 
-              <div style={{ fontSize: '12px', color: GRIS, marginBottom: '10px' }}>
+              <div style={{ fontSize: '12px', color: GRIS, marginBottom: '10px', textAlign: 'center' }}>
                 Productos asociados ({scopSeleccionado.productos.length}):
               </div>
 
@@ -475,7 +457,6 @@ export default function RegistroViajes() {
             </div>
           )}
 
-          {/* ── CANTIDAD DE PRECINTOS ── */}
           <Input
             label="Cantidad de precintos *"
             type="number"
@@ -494,7 +475,6 @@ export default function RegistroViajes() {
             </div>
           )}
 
-          {/* ── ERROR DE STOCK ── */}
           {errorStock && (
             <div style={{
               marginBottom: '16px', padding: '10px 12px', borderRadius: '8px',
@@ -505,7 +485,6 @@ export default function RegistroViajes() {
             </div>
           )}
 
-          {/* ── INFO DE STOCK DISPONIBLE ── */}
           {stockDisponible !== null && !errorStock && cantidad && parseInt(cantidad) > 0 && (
             <div style={{
               marginBottom: '16px', padding: '10px 12px', borderRadius: '8px',
@@ -516,7 +495,6 @@ export default function RegistroViajes() {
             </div>
           )}
 
-          {/* ── BOTÓN DE REGISTRO ── */}
           <div className="form-actions">
             <Boton
               tipo="submit"
