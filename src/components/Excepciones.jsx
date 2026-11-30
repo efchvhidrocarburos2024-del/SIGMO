@@ -8,37 +8,36 @@ const VERDE = '#16A34A'
 const GRIS = '#6B7280'
 
 export default function Excepciones() {
-  // ═══════════════════════════════════════════════════════════════════
-  //  ESTADOS VENTA CAÍDA (con búsqueda inteligente de SCOP)
-  // ═══════════════════════════════════════════════════════════════════
+  // ═══════════════════════════════════════════════════════════════
+  //  VENTA CAÍDA — búsqueda inteligente de SCOP
+  // ═══════════════════════════════════════════════════════════════
   const [scopBusqueda, setScopBusqueda] = useState('')
-  const [scopSeleccionado, setScopSeleccionado] = useState(null)
   const [resultadosSCOP, setResultadosSCOP] = useState([])
+  const [viajeSeleccionado, setViajeSeleccionado] = useState(null)
   const [buscandoSCOP, setBuscandoSCOP] = useState(false)
   const [mostrarDropdown, setMostrarDropdown] = useState(false)
-  const [errorPlanta, setErrorPlanta] = useState('')
+  const [errorScop, setErrorScop] = useState('')
   const [motivo, setMotivo] = useState('')
   const [mensajeVenta, setMensajeVenta] = useState('')
   const [cargandoVenta, setCargandoVenta] = useState(false)
   const dropdownRef = useRef(null)
   const inputSCOPRef = useRef(null)
 
-  // ═══════════════════════════════════════════════════════════════════
-  //  ESTADOS ROTURA
-  // ═══════════════════════════════════════════════════════════════════
+  // ═══════════════════════════════════════════════════════════════
+  //  ROTURA
+  // ═══════════════════════════════════════════════════════════════
   const [correlativoRoto, setCorrelativoRoto] = useState('')
   const [causa, setCausa] = useState('Falla de fábrica')
   const [fotoRotura, setFotoRotura] = useState(null)
   const [mensajeRotura, setMensajeRotura] = useState('')
   const [cargandoRotura, setCargandoRotura] = useState(false)
 
-  // ═══════════════════════════════════════════════════════════════════
-  //  ESTADOS DEVOLUCIONES
-  // ═══════════════════════════════════════════════════════════════════
+  // ═══════════════════════════════════════════════════════════════
+  //  DEVOLUCIONES
+  // ═══════════════════════════════════════════════════════════════
   const [devueltos, setDevueltos] = useState([])
   const [mensajeVerificacion, setMensajeVerificacion] = useState('')
 
-  // Cargar precintos en estado DEVUELTO
   const cargarDevueltos = async () => {
     const { data } = await supabase
       .from('precintos')
@@ -47,13 +46,66 @@ export default function Excepciones() {
     if (data) setDevueltos(data)
   }
 
-  useEffect(() => {
-    cargarDevueltos()
-  }, [])
+  useEffect(() => { cargarDevueltos() }, [])
 
-  // ═══════════════════════════════════════════════════════════════════
-  //  BÚSQUEDA DE SCOP CON DEBOUNCE (mín. 4 dígitos)
-  // ═══════════════════════════════════════════════════════════════════
+  // ═══════════════════════════════════════════════════════════════
+  //  CARGAR PRODUCTOS + DATOS DEL VIAJE de un SCOP
+  // ═══════════════════════════════════════════════════════════════
+  const cargarDetalleSCOP = async (scopValor) => {
+    setErrorScop('')
+    setViajeSeleccionado(null)
+
+    // 1. Verificar que exista un viaje ASIGNADA con ese SCOP
+    const { data: viaje } = await supabase
+      .from('transacciones')
+      .select(`id_transaccion, id_planta, scop, cantidad_precintos, estado,
+               fecha_asignacion, plantas(nombre, codigo)`)
+      .eq('scop', scopValor)
+      .eq('estado', 'ASIGNADA')
+      .maybeSingle()
+
+    if (!viaje) {
+      setErrorScop(`⛔ El SCOP ${scopValor} no tiene un viaje activo (ASIGNADA) para anular.`)
+      return
+    }
+
+    // 2. Productos del SCOP (tabla_pvo)
+    const { data: productos } = await supabase
+      .from('tabla_pvo')
+      .select('"PRODUCTO", "GALONAJE", "GUIA"')
+      .eq('"SCOP"', scopValor)
+
+    // 3. Correlativos del/al del viaje
+    const { data: links } = await supabase
+      .from('transacciones_precintos')
+      .select('precintos(correlativo)')
+      .eq('id_transaccion', viaje.id_transaccion)
+
+    const correlativos = (links || [])
+      .map(l => l.precintos?.correlativo)
+      .filter(Boolean)
+      .sort()
+
+    setViajeSeleccionado({
+      id_transaccion: viaje.id_transaccion,
+      scop: viaje.scop,
+      planta: viaje.plantas?.nombre || viaje.plantas?.codigo || '—',
+      fecha: viaje.fecha_asignacion,
+      cantidad: viaje.cantidad_precintos,
+      del: correlativos[0] || '—',
+      al: correlativos[correlativos.length - 1] || '—',
+      productos: (productos || []).map(p => ({
+        nombre: p.PRODUCTO,
+        galonaje: parseFloat(p.GALONAJE) || 0
+      })),
+      galonajeTotal: (productos || []).reduce((s, p) => s + (parseFloat(p.GALONAJE) || 0), 0)
+    })
+  }
+
+  // ═══════════════════════════════════════════════════════════════
+  //  BÚSQUEDA DE SCOP CON DEBOUNCE (solo viajes ASIGNADA)
+  //  Auto-selección si hay coincidencia única
+  // ═══════════════════════════════════════════════════════════════
   useEffect(() => {
     if (scopBusqueda.length < 4) {
       setResultadosSCOP([])
@@ -65,24 +117,42 @@ export default function Excepciones() {
       setBuscandoSCOP(true)
       try {
         const { data, error } = await supabase
-          .from('tabla_pvo')
-          .select('"SCOP", "GUIA"')
-          .ilike('"SCOP"', `${scopBusqueda}%`)
+          .from('transacciones')
+          .select('id_transaccion, scop, cantidad_precintos, plantas(nombre)')
+          .eq('estado', 'ASIGNADA')
+          .ilike('scop', `${scopBusqueda}%`)
+          .order('fecha_asignacion', { ascending: false })
           .limit(10)
 
         if (error) throw error
 
+        // Agrupar por SCOP (evita duplicados)
         const scopsUnicos = []
         const seen = new Set()
-        data.forEach(row => {
-          if (!seen.has(row.SCOP)) {
-            seen.add(row.SCOP)
-            scopsUnicos.push({ scop: row.SCOP, guia: row.GUIA })
+        ;(data || []).forEach(r => {
+          if (!seen.has(r.scop)) {
+            seen.add(r.scop)
+            scopsUnicos.push(r)
           }
         })
 
         setResultadosSCOP(scopsUnicos)
-        setMostrarDropdown(scopsUnicos.length > 0)
+
+        // AUTO-SELECCIÓN: coincidencia exacta o única → sin clic
+        const coincidenciaExacta = scopsUnicos.find(s => s.scop === scopBusqueda)
+        if (coincidenciaExacta) {
+          setMostrarDropdown(false)
+          await cargarDetalleSCOP(coincidenciaExacta.scop)
+        } else if (scopsUnicos.length === 1) {
+          setMostrarDropdown(false)
+          setScopBusqueda(scopsUnicos[0].scop)
+          await cargarDetalleSCOP(scopsUnicos[0].scop)
+        } else {
+          setMostrarDropdown(scopsUnicos.length > 0)
+          if (scopsUnicos.length === 0) {
+            setErrorScop('No se encontraron viajes activos con ese SCOP.')
+          }
+        }
       } catch (err) {
         console.error('Error buscando SCOP:', err)
         setResultadosSCOP([])
@@ -97,107 +167,64 @@ export default function Excepciones() {
   // Cerrar dropdown al hacer clic fuera
   useEffect(() => {
     function handleClickOutside(event) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
-        if (inputSCOPRef.current && !inputSCOPRef.current.contains(event.target)) {
-          setMostrarDropdown(false)
-        }
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target) &&
+          inputSCOPRef.current && !inputSCOPRef.current.contains(event.target)) {
+        setMostrarDropdown(false)
       }
     }
     document.addEventListener('mousedown', handleClickOutside)
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
 
-  // ═══════════════════════════════════════════════════════════════════
-  //  SELECCIÓN DE SCOP → CARGA PRODUCTOS
-  // ═══════════════════════════════════════════════════════════════════
   const seleccionarSCOP = async (scopValor) => {
-    setBuscandoSCOP(true)
-    setErrorPlanta('')
     setScopBusqueda(scopValor)
     setMostrarDropdown(false)
-
-    try {
-      const { data: productos, error } = await supabase
-        .from('tabla_pvo')
-        .select('"PRODUCTO", "GALONAJE", "GUIA"')
-        .eq('"SCOP"', scopValor)
-
-      if (error) throw error
-
-      if (!productos || productos.length === 0) {
-        setScopSeleccionado(null)
-        return
-      }
-
-      const guia = productos[0].GUIA
-      const galonajeTotal = productos.reduce((sum, p) => sum + (parseFloat(p.GALONAJE) || 0), 0)
-
-      setScopSeleccionado({
-        scop: scopValor,
-        guia,
-        productos: productos.map(p => ({ nombre: p.PRODUCTO, galonaje: parseFloat(p.GALONAJE) || 0 })),
-        galonajeTotal
-      })
-    } catch (err) {
-      console.error('Error cargando productos:', err)
-    } finally {
-      setBuscandoSCOP(false)
-    }
+    await cargarDetalleSCOP(scopValor)
   }
 
-  // ═══════════════════════════════════════════════════════════════════
-  //  ANULAR VENTA CAÍDA
-  // ═══════════════════════════════════════════════════════════════════
+  // ═══════════════════════════════════════════════════════════════
+  //  ANULAR VENTA
+  // ═══════════════════════════════════════════════════════════════
   const anularVenta = async (e) => {
     e.preventDefault()
+    if (!viajeSeleccionado) {
+      setMensajeVenta('❌ Debes seleccionar un SCOP con viaje activo.')
+      return
+    }
+    if (!motivo.trim()) {
+      setMensajeVenta('❌ El motivo de anulación es obligatorio.')
+      return
+    }
+
     setCargandoVenta(true)
     setMensajeVenta('')
 
-    if (!scopSeleccionado) {
-      setMensajeVenta('❌ Debes seleccionar un SCOP válido de la lista.')
-      setCargandoVenta(false)
-      return
-    }
-
-    const { data: transaccion, error: errorBusqueda } = await supabase
-      .from('transacciones')
-      .select('id_transaccion, estado')
-      .eq('scop', scopSeleccionado.scop)
-      .single()
-
-    if (errorBusqueda || !transaccion) {
-      setMensajeVenta('❌ No se encontró ningún viaje con ese SCOP.')
-      setCargandoVenta(false)
-      return
-    }
-    if (transaccion.estado === 'ANULADA') {
-      setMensajeVenta('⚠️ Este viaje ya fue anulado anteriormente.')
-      setCargandoVenta(false)
-      return
-    }
-
     const { data, error } = await supabase.rpc('fn_anular_venta_caida', {
-      p_id_transaccion: transaccion.id_transaccion,
-      p_motivo: motivo
+      p_id_transaccion: viajeSeleccionado.id_transaccion,
+      p_motivo: motivo.trim()
     })
 
     if (error) {
       setMensajeVenta('❌ Error: ' + error.message)
     } else {
-      setMensajeVenta(`✅ ${data}`)
-      setScopBusqueda('')
-      setScopSeleccionado(null)
-      setMotivo('')
-      setResultadosSCOP([])
-      setErrorPlanta('')
-      cargarDevueltos()
+      const res = typeof data === 'string' ? JSON.parse(data) : data
+      if (res.success) {
+        setMensajeVenta(`✅ ${res.mensaje}`)
+        setScopBusqueda('')
+        setViajeSeleccionado(null)
+        setResultadosSCOP([])
+        setMotivo('')
+        cargarDevueltos()
+      } else {
+        setMensajeVenta('❌ ' + res.error)
+      }
     }
     setCargandoVenta(false)
   }
 
-  // ═══════════════════════════════════════════════════════════════════
-  //  REPORTAR ROTURA (con foto)
-  // ═══════════════════════════════════════════════════════════════════
+  // ═══════════════════════════════════════════════════════════════
+  //  REPORTAR ROTURA (igual que antes)
+  // ═══════════════════════════════════════════════════════════════
   const reportarRotura = async (e) => {
     e.preventDefault()
     setCargandoRotura(true)
@@ -209,20 +236,17 @@ export default function Excepciones() {
       return
     }
 
-    const { data: precinto, error: errorBusqueda } = await supabase
-      .from('precintos')
-      .select('id_precinto, estado')
-      .eq('correlativo', correlativoRoto)
-      .limit(1)
-      .single()
+    const { data: precinto, error: errBusqueda } = await supabase
+      .from('precintos').select('id_precinto, estado')
+      .eq('correlativo', correlativoRoto).limit(1).maybeSingle()
 
-    if (errorBusqueda || !precinto) {
+    if (errBusqueda || !precinto) {
       setMensajeRotura('❌ No se encontró el precinto.')
       setCargandoRotura(false)
       return
     }
     if (precinto.estado !== 'ASIGNADO') {
-      setMensajeRotura(`❌ El precinto está ${precinto.estado}. Solo se rompen los ASIGNADOS.`)
+      setMensajeRotura(`❌ El precinto está ${precinto.estado}. Solo se reportan roturas de ASIGNADOS.`)
       setCargandoRotura(false)
       return
     }
@@ -230,17 +254,11 @@ export default function Excepciones() {
     try {
       const fileExt = fotoRotura.name.split('.').pop()
       const fileName = `${correlativoRoto}_${Date.now()}.${fileExt}`
-
       const { error: uploadError } = await supabase.storage
-        .from('evidencias')
-        .upload(fileName, fotoRotura)
-
+        .from('evidencias').upload(fileName, fotoRotura)
       if (uploadError) throw new Error('Error al subir la foto: ' + uploadError.message)
 
-      const { data: urlData } = supabase.storage
-        .from('evidencias')
-        .getPublicUrl(fileName)
-
+      const { data: urlData } = supabase.storage.from('evidencias').getPublicUrl(fileName)
       const fotoUrl = urlData.publicUrl
 
       const { data, error } = await supabase.rpc('fn_reportar_rotura', {
@@ -248,19 +266,15 @@ export default function Excepciones() {
         p_causa: causa,
         p_observacion: `Foto: ${fotoUrl}`
       })
-
       if (error) throw new Error(error.message)
 
       if (causa === 'Falla de fábrica') {
-        const { error: ncError } = await supabase
-          .from('no_conformidades')
-          .insert([{
-            precinto_id: correlativoRoto,
-            motivo: 'Falla de fábrica detectada en uso',
-            descripcion: 'Reportado automáticamente desde el módulo de excepciones.',
-            foto_url: fotoUrl
-          }])
-
+        const { error: ncError } = await supabase.from('no_conformidades').insert([{
+          precinto_id: correlativoRoto,
+          motivo: 'Falla de fábrica detectada en uso',
+          descripcion: 'Reportado automáticamente desde el módulo de excepciones.',
+          foto_url: fotoUrl
+        }])
         if (ncError) console.error('Error al crear no conformidad:', ncError)
       }
 
@@ -269,7 +283,6 @@ export default function Excepciones() {
       setFotoRotura(null)
       const fileInput = document.getElementById('input-foto-rotura')
       if (fileInput) fileInput.value = ''
-
     } catch (error) {
       setMensajeRotura('❌ Error: ' + error.message)
     } finally {
@@ -280,56 +293,47 @@ export default function Excepciones() {
   const verificarIntegridad = async (id_precinto, estado_fisico) => {
     setMensajeVerificacion('')
     const { data, error } = await supabase.rpc('fn_verificar_devolucion', {
-      p_id_precinto: id_precinto,
-      p_estado_fisico: estado_fisico
+      p_id_precinto: id_precinto, p_estado_fisico: estado_fisico
     })
-
-    if (error) {
-      setMensajeVerificacion('❌ Error: ' + error.message)
-    } else {
-      setMensajeVerificacion(`✅ ${data}`)
-      cargarDevueltos()
-    }
+    if (error) setMensajeVerificacion('❌ Error: ' + error.message)
+    else { setMensajeVerificacion(`✅ ${data}`); cargarDevueltos() }
   }
 
   const claseMensaje = (msg) => {
     if (!msg) return ''
-    return msg.includes('❌') || msg.includes('⚠️')
-      ? 'alert alert-error'
-      : 'alert alert-success'
+    return (msg.includes('❌') || msg.includes('⚠️')) ? 'alert alert-error' : 'alert alert-success'
   }
 
   return (
     <div className="page-container" style={{ maxWidth: '1000px' }}>
       <PageHeader titulo="Gestión de Excepciones" />
 
-      {/* --- DOS TARJETAS LADO A LADO --- */}
       <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap', marginBottom: '20px' }}>
 
-        {/* ═══════════════════════════════════════════════════════════════
-            TARJETA 1: VENTA CAÍDA (con búsqueda inteligente de SCOP)
-        ═══════════════════════════════════════════════════════════════ */}
-        <div style={{ flex: '1 1 450px', minWidth: '350px' }}>
+        {/* ══════════ TARJETA 1: VENTA CAÍDA (con buscador SCOP) ══════════ */}
+        <div style={{ flex: '1 1 420px', minWidth: '340px' }}>
           <Card titulo="Anular Venta Caída">
             <form onSubmit={anularVenta}>
-              {/* Buscador de SCOP */}
-              <div style={{ position: 'relative', marginBottom: '16px' }}>
+
+              {/* Buscador SCOP */}
+              <div style={{ position: 'relative', marginBottom: '12px' }}>
                 <label style={{ display: 'block', marginBottom: '6px', fontWeight: 700, fontSize: '13px', color: '#374151' }}>
                   SCOP del viaje *
                 </label>
                 <input
                   ref={inputSCOPRef}
                   type="text"
+                  maxLength={11}
                   value={scopBusqueda}
                   onChange={(e) => {
-                    const val = e.target.value
+                    const val = e.target.value.replace(/\D/g, '')
                     setScopBusqueda(val)
-                    if (scopSeleccionado && val !== scopSeleccionado.scop) {
-                      setScopSeleccionado(null)
-                      setErrorPlanta('')
+                    setErrorScop('')
+                    if (viajeSeleccionado && val !== viajeSeleccionado.scop) {
+                      setViajeSeleccionado(null)
                     }
                   }}
-                  placeholder="Escribe al menos 4 dígitos del SCOP..."
+                  placeholder="Escribe al menos 4 dígitos..."
                   style={{
                     width: '100%', padding: '10px', borderRadius: '8px',
                     border: '1px solid #d1d5db', fontSize: '14px', boxSizing: 'border-box'
@@ -337,7 +341,7 @@ export default function Excepciones() {
                   required
                 />
                 {buscandoSCOP && (
-                  <div style={{ position: 'absolute', right: '12px', top: '38px', fontSize: '12px', color: GRIS }}>
+                  <div style={{ position: 'absolute', right: '12px', top: '40px', fontSize: '12px', color: GRIS }}>
                     🔍 Buscando...
                   </div>
                 )}
@@ -350,7 +354,7 @@ export default function Excepciones() {
                       position: 'absolute', top: '100%', left: 0, right: 0,
                       backgroundColor: 'white', border: '1px solid #d1d5db',
                       borderRadius: '8px', boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
-                      zIndex: 100, maxHeight: '200px', overflowY: 'auto', marginTop: '4px'
+                      zIndex: 100, maxHeight: '220px', overflowY: 'auto', marginTop: '4px'
                     }}
                   >
                     {resultadosSCOP.map((r, idx) => (
@@ -366,50 +370,58 @@ export default function Excepciones() {
                         onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'white'}
                       >
                         <div style={{ fontWeight: 'bold', color: AZUL }}>{r.scop}</div>
-                        <div style={{ color: GRIS, fontSize: '12px' }}>Planta: {r.guia}</div>
+                        <div style={{ color: GRIS, fontSize: '12px' }}>
+                          {r.plantas?.nombre} · {r.cantidad_precintos} precintos · 🟢 ASIGNADA
+                        </div>
                       </div>
                     ))}
                   </div>
                 )}
               </div>
 
-              {/* Error de planta (si aplica) */}
-              {errorPlanta && (
+              {/* Error de SCOP */}
+              {errorScop && (
                 <div style={{
-                  marginBottom: '16px', padding: '10px 12px', borderRadius: '8px',
+                  marginBottom: '12px', padding: '10px 12px', borderRadius: '8px',
                   backgroundColor: '#fef2f2', border: '1px solid #fecaca',
                   color: ROJO, fontSize: '13px', fontWeight: 'bold'
                 }}>
-                  {errorPlanta}
+                  {errorScop}
                 </div>
               )}
 
-              {/* Panel de productos (solo si hay SCOP seleccionado) */}
-              {scopSeleccionado && !errorPlanta && (
+              {/* Panel del viaje + productos (aparece sin clic si hay coincidencia única) */}
+              {viajeSeleccionado && !errorScop && (
                 <div style={{
-                  marginBottom: '16px', padding: '14px', borderRadius: '8px',
+                  marginBottom: '14px', padding: '14px', borderRadius: '8px',
                   backgroundColor: '#f0f9ff', border: '1px solid #bae6fd'
                 }}>
                   <div style={{ fontSize: '13px', fontWeight: 'bold', color: AZUL, marginBottom: '8px', textAlign: 'center' }}>
-                    📦 SCOP: {scopSeleccionado.scop}
+                    📦 SCOP: {viajeSeleccionado.scop}
+                    <span style={{ marginLeft: '8px', color: VERDE, fontWeight: 'normal' }}>
+                      ✓ Viaje activo para anular
+                    </span>
                   </div>
 
-                  <div style={{ fontSize: '12px', color: GRIS, marginBottom: '10px', textAlign: 'center' }}>
-                    Productos asociados ({scopSeleccionado.productos.length}):
+                  <div style={{
+                    fontSize: '12px', color: GRIS, marginBottom: '10px', textAlign: 'center',
+                    lineHeight: '1.6'
+                  }}>
+                    🏭 {viajeSeleccionado.planta} · 📅 {new Date(viajeSeleccionado.fecha).toLocaleDateString('es-PE')}<br />
+                    🔒 {viajeSeleccionado.cantidad} precintos ({viajeSeleccionado.del} → {viajeSeleccionado.al})
+                  </div>
+
+                  <div style={{ fontSize: '12px', color: GRIS, marginBottom: '8px', textAlign: 'center' }}>
+                    Productos asociados ({viajeSeleccionado.productos.length}):
                   </div>
 
                   <div style={{ backgroundColor: 'white', borderRadius: '6px', padding: '10px', marginBottom: '10px' }}>
-                    {scopSeleccionado.productos.map((prod, idx) => (
+                    {viajeSeleccionado.productos.map((prod, idx) => (
                       <div key={idx} style={{
                         display: 'flex', alignItems: 'center', padding: '6px 0',
-                        borderBottom: idx < scopSeleccionado.productos.length - 1 ? '1px solid #f3f4f6' : 'none'
+                        borderBottom: idx < viajeSeleccionado.productos.length - 1 ? '1px solid #f3f4f6' : 'none'
                       }}>
-                        <input
-                          type="checkbox"
-                          checked={true}
-                          disabled={true}
-                          style={{ marginRight: '10px', width: '16px', height: '16px' }}
-                        />
+                        <input type="checkbox" checked disabled style={{ marginRight: '10px', width: '16px', height: '16px' }} />
                         <span style={{ flex: 1, fontSize: '13px', color: '#374151' }}>{prod.nombre}</span>
                         <span style={{ fontSize: '13px', fontWeight: 'bold', color: AZUL }}>
                           {prod.galonaje.toLocaleString()} gls
@@ -419,17 +431,17 @@ export default function Excepciones() {
                   </div>
 
                   <div style={{ fontSize: '14px', fontWeight: 'bold', color: AZUL, textAlign: 'right' }}>
-                    Galonaje total: {scopSeleccionado.galonajeTotal.toLocaleString()} gls
+                    Galonaje total: {viajeSeleccionado.galonajeTotal.toLocaleString()} gls
                   </div>
                 </div>
               )}
 
-              {/* Motivo de anulación */}
+              {/* Motivo */}
               <Input
-                label="Motivo *"
+                label="Motivo de anulación *"
                 value={motivo}
                 onChange={(e) => setMotivo(e.target.value)}
-                placeholder="Motivo de la anulación"
+                placeholder="Ej. Venta no concretada, cliente canceló..."
                 required
               />
 
@@ -437,10 +449,10 @@ export default function Excepciones() {
                 <Boton
                   tipo="submit"
                   variante="warning"
-                  disabled={cargandoVenta || !scopSeleccionado}
-                  style={{ width: '100%', opacity: (cargandoVenta || !scopSeleccionado) ? 0.6 : 1 }}
+                  disabled={cargandoVenta || !viajeSeleccionado}
+                  style={{ width: '100%', opacity: (cargandoVenta || !viajeSeleccionado) ? 0.6 : 1 }}
                 >
-                  {cargandoVenta ? 'Anulando...' : '🚫 Anular Viaje'}
+                  {cargandoVenta ? 'Anulando...' : '🚫 Anular Viaje y Liberar Precintos'}
                 </Boton>
               </div>
             </form>
@@ -453,9 +465,7 @@ export default function Excepciones() {
           </Card>
         </div>
 
-        {/* ═══════════════════════════════════════════════════════════════
-            TARJETA 2: ROTURA
-        ═══════════════════════════════════════════════════════════════ */}
+        {/* ══════════ TARJETA 2: ROTURA (igual que antes) ══════════ */}
         <div style={{ flex: '1 1 350px', minWidth: '300px' }}>
           <Card titulo="Reportar Rotura">
             <form onSubmit={reportarRotura}>
@@ -466,7 +476,6 @@ export default function Excepciones() {
                 placeholder="Ej. PA-000123"
                 required
               />
-
               <Select
                 label="Causa *"
                 value={causa}
@@ -477,16 +486,13 @@ export default function Excepciones() {
                   { value: 'Mal manipuleo', label: 'Mal manipuleo' }
                 ]}
               />
-
               <div className="form-group">
                 <label className="form-label" style={{ color: 'var(--danger-red)' }}>
                   📷 Foto de Evidencia <span className="required">*</span>
                 </label>
                 <div style={{
-                  backgroundColor: '#f8f9fa',
-                  padding: '10px',
-                  borderRadius: '6px',
-                  border: '1px dashed var(--danger-red)'
+                  backgroundColor: '#f8f9fa', padding: '10px',
+                  borderRadius: '6px', border: '1px dashed var(--danger-red)'
                 }}>
                   <input
                     id="input-foto-rotura"
@@ -498,15 +504,9 @@ export default function Excepciones() {
                   />
                 </div>
               </div>
-
               <div className="form-actions">
-                <Boton
-                  tipo="submit"
-                  variante="danger"
-                  disabled={cargandoRotura}
-                  style={{ width: '100%' }}
-                >
-                  {cargandoRotura ? 'Subiendo...' : '📸 Reportar Rotura'}
+                <Boton tipo="submit" variante="danger" disabled={cargandoRotura} style={{ width: '100%' }}>
+                  {cargandoRotura ? 'Subiendo...' : '📸 Reportar'}
                 </Boton>
               </div>
             </form>
@@ -519,20 +519,16 @@ export default function Excepciones() {
         </div>
       </div>
 
-      {/* ═══════════════════════════════════════════════════════════════
-          SECCIÓN 3: DEVOLUCIONES
-      ═══════════════════════════════════════════════════════════════ */}
+      {/* ══════════ SECCIÓN 3: DEVOLUCIONES (igual que antes) ══════════ */}
       <Card titulo="Verificación de Precintos Devueltos">
         <p style={{ fontSize: '13px', color: 'var(--text-light)', marginBottom: '15px' }}>
           Aquí aparecen los precintos de ventas caídas. Revisa su estado físico para reincorporarlos.
         </p>
-
         {mensajeVerificacion && (
           <div className={claseMensaje(mensajeVerificacion)} style={{ marginBottom: '15px' }}>
             {mensajeVerificacion}
           </div>
         )}
-
         <Tabla
           columnas={['Planta', 'Correlativo', 'Acción']}
           hayDatos={devueltos.length > 0}
@@ -544,18 +540,10 @@ export default function Excepciones() {
               <td style={{ fontWeight: 'bold' }}>{p.correlativo}</td>
               <td>
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  <Boton
-                    variante="success"
-                    tamano="sm"
-                    onClick={() => verificarIntegridad(p.id_precinto, 'INTACTO')}
-                  >
+                  <Boton variante="success" tamano="sm" onClick={() => verificarIntegridad(p.id_precinto, 'INTACTO')}>
                     ✅ Intacto
                   </Boton>
-                  <Boton
-                    variante="danger"
-                    tamano="sm"
-                    onClick={() => verificarIntegridad(p.id_precinto, 'DAÑADO')}
-                  >
+                  <Boton variante="danger" tamano="sm" onClick={() => verificarIntegridad(p.id_precinto, 'DAÑADO')}>
                     ❌ Dañado
                   </Boton>
                 </div>
