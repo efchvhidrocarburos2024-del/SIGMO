@@ -524,15 +524,23 @@ export default function CotizadorPrecios({ archivos, archivosTopes, onVolver, on
       const lines = doc.splitTextToSize(totalEnLetras.toUpperCase(), W - 28)
       doc.text(lines, 14, yMontoLetras + 5)
 
-      // Condiciones comerciales
+      // Condiciones comerciales (nuevas)
       const yCondiciones = yMontoLetras + (lines.length * 5) + 15
       doc.setFontSize(9); doc.setTextColor(40, 40, 40); doc.setFont(undefined, 'bold')
       doc.text('CONDICIONES COMERCIALES:', 14, yCondiciones)
       doc.setFont(undefined, 'normal')
-      doc.text('• Validez de cotización: 7 días hábiles', 14, yCondiciones + 5)
-      doc.text('• Pago: Contado / Crédito 30 días', 14, yCondiciones + 10)
-      doc.text('• Precios sujetos a variación sin previo aviso', 14, yCondiciones + 15)
-      doc.text('• Entrega según disponibilidad de stock', 14, yCondiciones + 20)
+
+      const condicionesComerciales = [
+      '• Precios incluyen IGV y Percepción (en caso sea necesario)',
+      '• Precios puestos en la refinería o terminal',
+      '• Precios sujetos a variación sin previo aviso',
+      '• Validez de cotización: 1 día hábil solo hoy',
+      '• Montos expresados en nuevos soles por galón',
+      '• Coordinar previamente el stock y horarios de atención',
+  ]
+  condicionesComerciales.forEach((cond, i) => {
+  doc.text(cond, 14, yCondiciones + 5 + (i * 5))
+  })
 
       // Espacio para firma
       const yFirma = H - 45
