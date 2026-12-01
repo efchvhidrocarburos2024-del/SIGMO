@@ -178,7 +178,7 @@ export default function RegistrarCuota({ onVolver, rol }) {
     setIdProveedor(pendientes.idProveedor)
     setProductosForm(pendientes.productos)
     setIsResolvingPending(true)
-    setPendientes(null) // Oculta el banner temporalmente al entrar a resolver
+    // No limpiamos pendientes aquí, para conservar el saldo original
   }
 
   const guardar = async () => {
@@ -197,6 +197,17 @@ export default function RegistrarCuota({ onVolver, rol }) {
       }
       if (p.compensacion && p.id_planta_alterna === idPlanta) {
         return toast.error('La planta alterna debe ser distinta a la planta origen')
+      }
+    }
+
+    // 1.1 Validación específica para Resolver Pendientes (No asignar más de lo pendiente)
+    if (tipoRegistro === 'asesor' && isResolvingPending && pendientes) {
+      for (const p of productosForm) {
+        const orig = pendientes.productos.find(x => x.id_producto === p.id_producto)
+        if (orig && Number(p.cantidad) > Number(orig.cantidad)) {
+          const nombre = productos.find(x => x.id === p.id_producto)?.nombre || 'Producto'
+          return toast.error(`La cantidad para ${nombre} no puede exceder los ${orig.cantidad} GLS pendientes.`)
+        }
       }
     }
 
@@ -316,8 +327,41 @@ export default function RegistrarCuota({ onVolver, rol }) {
         })
       }
 
-      // Si estábamos en modo Planta, evaluamos si hay que generar el pendiente
-      if (tipoRegistro === 'planta') {
+      // Evaluamos si era un pendiente por Asesor o un registro normal
+      if (tipoRegistro === 'asesor' && isResolvingPending && pendientes) {
+        const productosRestantes = [];
+        
+        // Calculamos cuánto se ha guardado de cada producto pendiente
+        pendientes.productos.forEach(prodPendiente => {
+          const totalGuardado = productosForm
+            .filter(p => p.id_producto === prodPendiente.id_producto)
+            .reduce((sum, p) => sum + Number(p.cantidad || 0), 0);
+
+          const cantidadOriginal = Number(prodPendiente.cantidad || 0);
+          const saldo = cantidadOriginal - totalGuardado;
+
+          if (saldo > 0) {
+            productosRestantes.push({
+              ...prodPendiente,
+              cantidad: String(saldo) // Guardamos el nuevo saldo
+            });
+          }
+        });
+
+        if (productosRestantes.length > 0) {
+          // Aún queda saldo por asignar a otro asesor
+          setPendientes({ ...pendientes, productos: productosRestantes });
+          const saldoTotal = productosRestantes.reduce((s, p) => s + Number(p.cantidad), 0);
+          toast.success(`Asignación parcial guardada. Quedan ${saldoTotal} GLS pendientes.`, { duration: 5000 });
+          resetFormulario(); // Vuelve al formulario limpio, el banner seguirá abajo
+        } else {
+          // Se asignó todo el saldo
+          setPendientes(null);
+          toast.success('Pendiente resuelto: Cuota por Asesor registrada exitosamente');
+          onVolver();
+        }
+      } 
+      else if (tipoRegistro === 'planta') {
         const pendientesNuevos = productosForm.filter(p => p.observaciones === '2')
         
         if (pendientesNuevos.length > 0) {
@@ -559,6 +603,8 @@ export default function RegistrarCuota({ onVolver, rol }) {
             })}
 
             <div style={{ display: 'flex', gap: '15px', marginTop: '20px' }}>
+              {/* Habilitamos el botón de agregar producto solo si no estamos resolviendo un pendiente, 
+                  para forzar la asignación por partes si se desea */}
               {!isResolvingPending && (
                 <Boton variante="outline" onClick={agregarProducto}>+ Agregar Producto</Boton>
               )}
@@ -575,8 +621,8 @@ export default function RegistrarCuota({ onVolver, rol }) {
         )}
       </Card>
 
-      {/* Banner Inferior de Pendientes */}
-      {pendientes && (
+      {/* Banner Inferior de Pendientes (Se oculta temporalmente si ya estamos resolviendo) */}
+      {pendientes && !isResolvingPending && (
         <div style={{
           position: 'fixed', bottom: '20px', left: '50%', transform: 'translateX(-50%)',
           backgroundColor: '#FEF3C7', border: '1px solid #F59E0B', padding: '15px 25px',
@@ -589,7 +635,8 @@ export default function RegistrarCuota({ onVolver, rol }) {
               Tienes cuotas pendientes por asignar Asesor
             </strong>
             <span style={{ color: '#B45309', fontSize: '13px' }}>
-              Planta: {plantas.find(p => p.id_planta === pendientes.idPlanta)?.nombre} ({pendientes.productos.length} productos)
+              Planta: {plantas.find(p => p.id_planta === pendientes.idPlanta)?.nombre} 
+              ({pendientes.productos.reduce((s,p) => s + Number(p.cantidad), 0)} GLS en total)
             </span>
           </div>
           <Boton variante="primary" onClick={resolverPendiente} style={{ whiteSpace: 'nowrap' }}>
