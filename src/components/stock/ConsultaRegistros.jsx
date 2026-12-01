@@ -22,20 +22,21 @@ const TABS = [
 
 const FILTROS_INICIALES = { planta: '', proveedor: '', grupo: '', estado: '', desde: '', hasta: '', texto: '', chip: '' }
 
-const btnAccion = (color) => ({
-  border: `1px solid ${color}`, background: 'white', color, borderRadius: '6px',
-  width: '32px', height: '30px', padding: 0,
-  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-  fontSize: '13px', fontWeight: 700, cursor: 'pointer', flex: '0 0 auto',
-})
-
-// 🔄 REALTIME: Estados de conexión
+// Estados de conexión Realtime
 const RT_STATUS = {
   CONNECTING: 'conectando',
   LIVE: 'en_vivo',
   RECONNECTING: 'reconectando',
   ERROR: 'error',
 }
+
+// ✅ Botones de acción con tamaño fijo (32×30) para que quepan 3 por fila
+const btnAccion = (color) => ({
+  border: `1px solid ${color}`, background: 'white', color, borderRadius: '6px',
+  width: '32px', height: '30px', padding: 0,
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+  fontSize: '13px', fontWeight: 700, cursor: 'pointer', flex: '0 0 auto',
+})
 
 export default function ConsultaRegistros({ onVolver, rol, permisos }) {
   const [tab, setTab] = useState('planta')
@@ -55,12 +56,12 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
 
   // 🔄 REALTIME: Estado de conexión
   const [rtStatus, setRtStatus] = useState(RT_STATUS.CONNECTING)
+  const canalesRef = useRef([])
 
   const puedeEditar = puedeStock(permisos, rol, 'editar_stock', ROLES_EDICION_STOCK)
   const puedeOtorgar = puedeStock(permisos, rol, 'otorgar_stock', ROLES_OTORGA_STOCK)
   const puedeAnular = puedeStock(permisos, rol, 'anular_stock', ROLES_ANULA_STOCK)
 
-  // Carga inicial de listas auxiliares y conteos
   useEffect(() => {
     (async () => {
       const [p, pr, g] = await Promise.all([
@@ -78,7 +79,6 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
     })()
   }, [])
 
-  // Consulta principal (con filtros SQL)
   const cargar = useCallback(async () => {
     setCargando(true)
     const t = TABS.find((x) => x.id === tab)
@@ -97,25 +97,37 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
 
   useEffect(() => { cargar() }, [cargar])
 
-  const visibles = aplicarFiltrosCliente(filas, filtros)
-  const esBdc = tab === 'bdc'
-
-  const refrescar = () => {
-    cargar()
-    setModalEditar(null); setModalEditarBdc(null); setModalOtorgar(null); setModalAnular(null); setExpediente(null)
-  }
+  // 🔄 REALTIME: Función para verificar si un registro pasa los filtros actuales
+  const pasaFiltros = useCallback((registro) => {
+    if (filtros.planta && registro.id_planta !== filtros.planta) return false
+    if (filtros.proveedor && registro.id_proveedor !== filtros.proveedor) return false
+    if (filtros.grupo && registro.id_grupo_producto !== filtros.grupo) return false
+    if (filtros.estado && registro.estado !== filtros.estado) return false
+    if (filtros.desde && registro.fecha_fin < filtros.desde) return false
+    if (filtros.hasta && registro.fecha_inicio > filtros.hasta) return false
+    return true
+  }, [filtros])
 
   // 🔄 REALTIME: Suscripción a cambios en `cuotas` y `bdc`
   useEffect(() => {
     // Limpiar canales previos
-    const canales = []
+    canalesRef.current.forEach(canal => {
+      supabase.removeChannel(canal)
+    })
+    canalesRef.current = []
 
-    // --- Canal 1: tabla `cuotas` (cubre tabs Planta y Asesor) ---
+    setRtStatus(RT_STATUS.CONNECTING)
+
+    // Canal 1: Tabla `cuotas` (cubre tabs Planta y Asesor)
     const canalCuotas = supabase
       .channel('cuotas-live')
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'cuotas' },
+        {
+          event: '*',
+          schema: 'public',
+          table: 'cuotas',
+        },
         (payload) => {
           console.log('🔄 Cambio en cuotas:', payload.eventType, payload.new?.id)
           setRtStatus(RT_STATUS.LIVE)
@@ -128,14 +140,19 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
         else if (status === 'CHANNEL_ERROR') setRtStatus(RT_STATUS.ERROR)
         else if (status === 'TIMED_OUT') setRtStatus(RT_STATUS.RECONNECTING)
       })
-    canales.push(canalCuotas)
 
-    // --- Canal 2: tabla `bdc` (cubre tab BDC) ---
+    canalesRef.current.push(canalCuotas)
+
+    // Canal 2: Tabla `bdc` (cubre tab BDC)
     const canalBdc = supabase
       .channel('bdc-live')
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'bdc' },
+        {
+          event: '*',
+          schema: 'public',
+          table: 'bdc',
+        },
         (payload) => {
           console.log('🔄 Cambio en bdc:', payload.eventType, payload.new?.id)
           setRtStatus(RT_STATUS.LIVE)
@@ -147,13 +164,25 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
         else if (status === 'CHANNEL_ERROR') setRtStatus(RT_STATUS.ERROR)
         else if (status === 'TIMED_OUT') setRtStatus(RT_STATUS.RECONNECTING)
       })
-    canales.push(canalBdc)
+
+    canalesRef.current.push(canalBdc)
 
     // Cleanup al desmontar o cambiar tab
     return () => {
-      canales.forEach((c) => supabase.removeChannel(c))
+      canalesRef.current.forEach(canal => {
+        supabase.removeChannel(canal)
+      })
+      canalesRef.current = []
     }
   }, [cargar])
+
+  const visibles = aplicarFiltrosCliente(filas, filtros)
+  const esBdc = tab === 'bdc'
+
+  const refrescar = () => {
+    cargar()
+    setModalEditar(null); setModalEditarBdc(null); setModalOtorgar(null); setModalAnular(null); setExpediente(null)
+  }
 
   // 🔄 REALTIME: Indicador visual
   const renderIndicadorRT = () => {
