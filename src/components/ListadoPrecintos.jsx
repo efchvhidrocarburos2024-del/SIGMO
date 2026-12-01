@@ -14,14 +14,20 @@ export default function ListadoPrecintos() {
   const [totalRegistros, setTotalRegistros] = useState(0)
   const itemsPorPagina = 20
 
-  // --- Muestra el valor EXACTO guardado en BD (sin redondear a 2 decimales) ---
-  // Ej: 0.098 -> "0.098" | 0.1 -> "0.1" | 3 -> "3"
+  // --- Muestra el valor EXACTO guardado en BD, con todos sus decimales ---
+  // Supabase devuelve las columnas numeric como STRING -> se usa tal cual.
+  // Ej: "0.098" -> "0.098" | "0.1" -> "0.1" | "20.00000" -> "20" (se limpian ceros sobrantes)
   const formatearValor = (valor) => {
     if (valor === null || valor === undefined || valor === '') return '0'
+    if (typeof valor === 'string') {
+      const num = parseFloat(valor)
+      if (isNaN(num)) return valor
+      // Elimina ceros finales innecesarios: 20.00000 -> 20 | 0.098 -> 0.098
+      return String(parseFloat(valor))
+    }
     const num = Number(valor)
     if (isNaN(num)) return String(valor)
-    // maximumFractionDigits alto para conservar los decimales reales del registro
-    return num.toLocaleString('en-US', { maximumFractionDigits: 6 })
+    return String(num)
   }
 
   useEffect(() => {

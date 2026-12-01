@@ -43,9 +43,12 @@ export default function RegistroLotes() {
   const finNum = parseInt(fin, 10)
   const cantidad = !isNaN(inicioNum) && !isNaN(finNum) && finNum >= inicioNum ? finNum - inicioNum + 1 : 0
 
-  // ✅ NUEVO: Valor unitario con IGV (cálculo automático)
+  // ✅ Valor unitario con IGV (cálculo automático, se muestra con 4 decimales)
   const valorUnitarioConIgv = (parseFloat(valorSinIgv) || 0) * TASA_IGV
   const valorTotal = cantidad * valorUnitarioConIgv
+
+  // ✅ El valor SIN IGV se muestra TAL CUAL lo escribió el usuario (0.098 -> "0.098")
+  const valorIngresado = valorSinIgv.trim() === '' ? '0' : String(parseFloat(valorSinIgv))
 
   const expandidos = useMemo(() => {
     if (!prefijo || cantidad <= 0 || cantidad > MAX_POR_LOTE) return []
@@ -144,11 +147,11 @@ export default function RegistroLotes() {
           <Input label="Correlativo Inicio (DEL)" type="number" value={inicio} onChange={(e) => setInicio(e.target.value)} required />
           <Input label="Correlativo Fin (AL)" type="number" value={fin} onChange={(e) => setFin(e.target.value)} required />
 
-          {/* ✅ CAMBIO: Etiqueta actualizada a US$ */}
+          {/* ✅ step="any": permite cualquier cantidad de decimales (0.098, 0.0985, etc.) */}
           <Input
             label="Valor unitario sin IGV (US$)"
             type="number"
-            step="0.001"
+            step="any"
             min="0"
             value={valorSinIgv}
             onChange={(e) => setValorSinIgv(e.target.value)}
@@ -158,15 +161,17 @@ export default function RegistroLotes() {
 
           <Input label="Color" type="text" value={color} onChange={(e) => setColor(e.target.value)} placeholder="Ej. Rojo" required />
 
-          {/* ✅ CAMBIO: Resumen sin prefijo, con valor en US$ e IGV incluido */}
+          {/* ✅ Resumen con el valor TAL CUAL ingresado + cálculo con IGV */}
           {cantidad > 0 && (
             <div style={bloqueS('#F0F9FF', '#BAE6FD', '#0369A1')}>
               Se crearán <strong>{cantidad.toLocaleString('es-PE')}</strong> precintos:{' '}
               <strong>{inicioNum.toLocaleString('es-PE')}</strong> → <strong>{finNum.toLocaleString('es-PE')}</strong>
               {' · '}
-              Valor unitario con IGV (18%): <strong>US$ {valorUnitarioConIgv.toFixed(4)}</strong>
+              Valor unitario sin IGV: <strong>US$ {valorIngresado}</strong>
               {' · '}
-              Valor total: <strong>US$ {valorTotal.toFixed(2)}</strong>
+              Valor unitario con IGV (18%): <strong>US$ {String(parseFloat(valorUnitarioConIgv.toFixed(6)))}</strong>
+              {' · '}
+              Valor total: <strong>US$ {valorTotal.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
             </div>
           )}
 
@@ -191,14 +196,14 @@ export default function RegistroLotes() {
             <div style={bloqueS('#F9FAFB', '#E5E7EB', '#374151')}>
               <strong>{plantaSel?.nombre}</strong> ({prefijo}) · Color: <strong>{color}</strong>
               <br />
-              Valor unitario sin IGV: <strong>US$ {parseFloat(valorSinIgv || 0).toFixed(4)}</strong>
+              Valor unitario sin IGV: <strong>US$ {valorIngresado}</strong>
               {' · '}
-              Valor unitario con IGV (18%): <strong>US$ {valorUnitarioConIgv.toFixed(4)}</strong>
+              Valor unitario con IGV (18%): <strong>US$ {String(parseFloat(valorUnitarioConIgv.toFixed(6)))}</strong>
               <br />
               Fecha de recepción: <strong>hoy</strong> (la asigna el sistema al registrar)
             </div>
 
-            {/* ✅ CAMBIO: Expansión del rango sin prefijo */}
+            {/* B. Expansión del rango */}
             <div style={bloqueS('#F0F9FF', '#BAE6FD', '#0369A1')}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800 }}>
                 <span>{inicioNum.toLocaleString('es-PE')} → {finNum.toLocaleString('es-PE')}</span>
@@ -208,7 +213,7 @@ export default function RegistroLotes() {
                 Muestra: {inicioNum}, {inicioNum + 1}, {inicioNum + 2} … {finNum - 1}, {finNum}
               </div>
               <div style={{ marginTop: '6px', fontWeight: 700 }}>
-                Valor total del lote: US$ {valorTotal.toFixed(2)}
+                Valor total del lote: US$ {valorTotal.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </div>
             </div>
 
