@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase } from '../../supabase'
 import toast from 'react-hot-toast'
 import { Boton } from '../ui'
@@ -22,13 +22,20 @@ const TABS = [
 
 const FILTROS_INICIALES = { planta: '', proveedor: '', grupo: '', estado: '', desde: '', hasta: '', texto: '', chip: '' }
 
-// ✅ Botones de acción con tamaño fijo (32×30) para que quepan 3 por fila
 const btnAccion = (color) => ({
   border: `1px solid ${color}`, background: 'white', color, borderRadius: '6px',
   width: '32px', height: '30px', padding: 0,
   display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
   fontSize: '13px', fontWeight: 700, cursor: 'pointer', flex: '0 0 auto',
 })
+
+// 🔄 REALTIME: Estados de conexión
+const RT_STATUS = {
+  CONNECTING: 'conectando',
+  LIVE: 'en_vivo',
+  RECONNECTING: 'reconectando',
+  ERROR: 'error',
+}
 
 export default function ConsultaRegistros({ onVolver, rol, permisos }) {
   const [tab, setTab] = useState('planta')
@@ -46,10 +53,14 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
   const [modalAnular, setModalAnular] = useState(null)
   const [expediente, setExpediente] = useState(null)
 
+  // 🔄 REALTIME: Estado de conexión
+  const [rtStatus, setRtStatus] = useState(RT_STATUS.CONNECTING)
+
   const puedeEditar = puedeStock(permisos, rol, 'editar_stock', ROLES_EDICION_STOCK)
   const puedeOtorgar = puedeStock(permisos, rol, 'otorgar_stock', ROLES_OTORGA_STOCK)
   const puedeAnular = puedeStock(permisos, rol, 'anular_stock', ROLES_ANULA_STOCK)
 
+  // Carga inicial de listas auxiliares y conteos
   useEffect(() => {
     (async () => {
       const [p, pr, g] = await Promise.all([
@@ -67,6 +78,7 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
     })()
   }, [])
 
+  // Consulta principal (con filtros SQL)
   const cargar = useCallback(async () => {
     setCargando(true)
     const t = TABS.find((x) => x.id === tab)
@@ -91,6 +103,77 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
   const refrescar = () => {
     cargar()
     setModalEditar(null); setModalEditarBdc(null); setModalOtorgar(null); setModalAnular(null); setExpediente(null)
+  }
+
+  // 🔄 REALTIME: Suscripción a cambios en `cuotas` y `bdc`
+  useEffect(() => {
+    // Limpiar canales previos
+    const canales = []
+
+    // --- Canal 1: tabla `cuotas` (cubre tabs Planta y Asesor) ---
+    const canalCuotas = supabase
+      .channel('cuotas-live')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'cuotas' },
+        (payload) => {
+          console.log('🔄 Cambio en cuotas:', payload.eventType, payload.new?.id)
+          setRtStatus(RT_STATUS.LIVE)
+          // Recarga los datos respetando los filtros actuales
+          cargar()
+        }
+      )
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') setRtStatus(RT_STATUS.LIVE)
+        else if (status === 'CHANNEL_ERROR') setRtStatus(RT_STATUS.ERROR)
+        else if (status === 'TIMED_OUT') setRtStatus(RT_STATUS.RECONNECTING)
+      })
+    canales.push(canalCuotas)
+
+    // --- Canal 2: tabla `bdc` (cubre tab BDC) ---
+    const canalBdc = supabase
+      .channel('bdc-live')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'bdc' },
+        (payload) => {
+          console.log('🔄 Cambio en bdc:', payload.eventType, payload.new?.id)
+          setRtStatus(RT_STATUS.LIVE)
+          cargar()
+        }
+      )
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') setRtStatus(RT_STATUS.LIVE)
+        else if (status === 'CHANNEL_ERROR') setRtStatus(RT_STATUS.ERROR)
+        else if (status === 'TIMED_OUT') setRtStatus(RT_STATUS.RECONNECTING)
+      })
+    canales.push(canalBdc)
+
+    // Cleanup al desmontar o cambiar tab
+    return () => {
+      canales.forEach((c) => supabase.removeChannel(c))
+    }
+  }, [cargar])
+
+  // 🔄 REALTIME: Indicador visual
+  const renderIndicadorRT = () => {
+    const config = {
+      [RT_STATUS.CONNECTING]:    { bg: '#FEF3C7', color: '#92400E', text: '🟡 Conectando...' },
+      [RT_STATUS.LIVE]:          { bg: '#D1FAE5', color: '#065F46', text: '🟢 En vivo' },
+      [RT_STATUS.RECONNECTING]:  { bg: '#FFEDD5', color: '#9A3412', text: '🟠 Reconectando...' },
+      [RT_STATUS.ERROR]:         { bg: '#FEE2E2', color: '#991B1B', text: '🔴 Desconectado' },
+    }
+    const c = config[rtStatus]
+    return (
+      <span style={{
+        padding: '4px 10px', borderRadius: '999px',
+        backgroundColor: c.bg, color: c.color,
+        fontSize: '11px', fontWeight: 700,
+        display: 'inline-flex', alignItems: 'center', gap: '4px',
+      }}>
+        {c.text}
+      </span>
+    )
   }
 
   const acciones = (f) => {
@@ -170,8 +253,10 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
             {t.label} ({counts[t.id]})
           </button>
         ))}
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px' }}>
-          <Boton variante="outline" onClick={cargar}>🔄</Boton>
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px', alignItems: 'center' }}>
+          {/* 🔄 REALTIME: Indicador */}
+          {renderIndicadorRT()}
+          <Boton variante="outline" onClick={cargar} title="Refrescar manualmente">🔄</Boton>
           <Boton variante="outline" onClick={() => { exportarCSV(`stock_${tab}`, columnas, visibles); toast.success('CSV exportado') }}>📥 Exportar CSV</Boton>
         </div>
       </div>
