@@ -22,7 +22,6 @@ const TABS = [
 
 const FILTROS_INICIALES = { planta: '', proveedor: '', grupo: '', estado: '', desde: '', hasta: '', texto: '', chip: '' }
 
-// Estados de conexión Realtime
 const RT_STATUS = {
   CONNECTING: 'conectando',
   LIVE: 'en_vivo',
@@ -30,7 +29,6 @@ const RT_STATUS = {
   ERROR: 'error',
 }
 
-// ✅ Botones de acción con tamaño fijo (32×30) para que quepan 3 por fila
 const btnAccion = (color) => ({
   border: `1px solid ${color}`, background: 'white', color, borderRadius: '6px',
   width: '32px', height: '30px', padding: 0,
@@ -54,9 +52,12 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
   const [modalAnular, setModalAnular] = useState(null)
   const [expediente, setExpediente] = useState(null)
 
-  // 🔄 REALTIME: Estado de conexión
   const [rtStatus, setRtStatus] = useState(RT_STATUS.CONNECTING)
   const canalesRef = useRef([])
+
+  // 🆕 NUEVO: Estado para rastregar registros recién llegados
+  const [registrosNuevos, setRegistrosNuevos] = useState(new Set())
+  const timersRef = useRef(new Map())
 
   const puedeEditar = puedeStock(permisos, rol, 'editar_stock', ROLES_EDICION_STOCK)
   const puedeOtorgar = puedeStock(permisos, rol, 'otorgar_stock', ROLES_OTORGA_STOCK)
@@ -97,41 +98,46 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
 
   useEffect(() => { cargar() }, [cargar])
 
-  // 🔄 REALTIME: Función para verificar si un registro pasa los filtros actuales
-  const pasaFiltros = useCallback((registro) => {
-    if (filtros.planta && registro.id_planta !== filtros.planta) return false
-    if (filtros.proveedor && registro.id_proveedor !== filtros.proveedor) return false
-    if (filtros.grupo && registro.id_grupo_producto !== filtros.grupo) return false
-    if (filtros.estado && registro.estado !== filtros.estado) return false
-    if (filtros.desde && registro.fecha_fin < filtros.desde) return false
-    if (filtros.hasta && registro.fecha_inicio > filtros.hasta) return false
-    return true
-  }, [filtros])
+  // 🆕 NUEVO: Función para marcar un registro como "nuevo" temporalmente
+  const marcarComoNuevo = useCallback((id) => {
+    if (!id) return
+    setRegistrosNuevos(prev => new Set([...prev, id]))
+    // Limpiar el highlight después de 3 segundos
+    if (timersRef.current.has(id)) clearTimeout(timersRef.current.get(id))
+    const timer = setTimeout(() => {
+      setRegistrosNuevos(prev => {
+        const next = new Set(prev)
+        next.delete(id)
+        return next
+      })
+      timersRef.current.delete(id)
+    }, 3000)
+    timersRef.current.set(id, timer)
+  }, [])
 
-  // 🔄 REALTIME: Suscripción a cambios en `cuotas` y `bdc`
+  // 🆕 NUEVO: Cleanup de timers al desmontar
   useEffect(() => {
-    // Limpiar canales previos
-    canalesRef.current.forEach(canal => {
-      supabase.removeChannel(canal)
-    })
-    canalesRef.current = []
+    return () => {
+      timersRef.current.forEach(timer => clearTimeout(timer))
+    }
+  }, [])
 
-    setRtStatus(RT_STATUS.CONNECTING)
+  // Realtime: suscripción a cambios
+  useEffect(() => {
+    const canales = []
 
-    // Canal 1: Tabla `cuotas` (cubre tabs Planta y Asesor)
     const canalCuotas = supabase
       .channel('cuotas-live')
       .on(
         'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'cuotas',
-        },
+        { event: '*', schema: 'public', table: 'cuotas' },
         (payload) => {
           console.log('🔄 Cambio en cuotas:', payload.eventType, payload.new?.id)
           setRtStatus(RT_STATUS.LIVE)
-          // Recarga los datos respetando los filtros actuales
+          // 🆕 NUEVO: Si es INSERT, marcar el registro como nuevo
+          if (payload.eventType === 'INSERT' && payload.new?.id) {
+            marcarComoNuevo(payload.new.id)
+          }
           cargar()
         }
       )
@@ -140,22 +146,19 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
         else if (status === 'CHANNEL_ERROR') setRtStatus(RT_STATUS.ERROR)
         else if (status === 'TIMED_OUT') setRtStatus(RT_STATUS.RECONNECTING)
       })
+    canales.push(canalCuotas)
 
-    canalesRef.current.push(canalCuotas)
-
-    // Canal 2: Tabla `bdc` (cubre tab BDC)
     const canalBdc = supabase
       .channel('bdc-live')
       .on(
         'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'bdc',
-        },
+        { event: '*', schema: 'public', table: 'bdc' },
         (payload) => {
           console.log('🔄 Cambio en bdc:', payload.eventType, payload.new?.id)
           setRtStatus(RT_STATUS.LIVE)
+          if (payload.eventType === 'INSERT' && payload.new?.id) {
+            marcarComoNuevo(payload.new.id)
+          }
           cargar()
         }
       )
@@ -164,69 +167,57 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
         else if (status === 'CHANNEL_ERROR') setRtStatus(RT_STATUS.ERROR)
         else if (status === 'TIMED_OUT') setRtStatus(RT_STATUS.RECONNECTING)
       })
+    canales.push(canalBdc)
 
-    canalesRef.current.push(canalBdc)
-
-    // Cleanup al desmontar o cambiar tab
     return () => {
-      canalesRef.current.forEach(canal => {
-        supabase.removeChannel(canal)
-      })
-      canalesRef.current = []
+      canales.forEach((c) => supabase.removeChannel(c))
     }
-  }, [cargar])
-
-  const visibles = aplicarFiltrosCliente(filas, filtros)
-  const esBdc = tab === 'bdc'
+  }, [cargar, marcarComoNuevo])
 
   const refrescar = () => {
     cargar()
     setModalEditar(null); setModalEditarBdc(null); setModalOtorgar(null); setModalAnular(null); setExpediente(null)
   }
 
-  // 🔄 REALTIME: Indicador visual
-  const renderIndicadorRT = () => {
-    const config = {
-      [RT_STATUS.CONNECTING]:    { bg: '#FEF3C7', color: '#92400E', text: '🟡 Conectando...' },
-      [RT_STATUS.LIVE]:          { bg: '#D1FAE5', color: '#065F46', text: '🟢 En vivo' },
-      [RT_STATUS.RECONNECTING]:  { bg: '#FFEDD5', color: '#9A3412', text: '🟠 Reconectando...' },
-      [RT_STATUS.ERROR]:         { bg: '#FEE2E2', color: '#991B1B', text: '🔴 Desconectado' },
-    }
-    const c = config[rtStatus]
-    return (
-      <span style={{
-        padding: '4px 10px', borderRadius: '999px',
-        backgroundColor: c.bg, color: c.color,
-        fontSize: '11px', fontWeight: 700,
-        display: 'inline-flex', alignItems: 'center', gap: '4px',
-      }}>
-        {c.text}
-      </span>
-    )
-  }
-
   const acciones = (f) => {
     const anulada = (f.estado || '').toLowerCase().startsWith('cancel')
+    const esNuevo = registrosNuevos.has(f.id)
     return (
       <>
-        <button title="Expediente" style={btnAccion('#0033A0')} onClick={() => setExpediente({ fila: f, esBdc })}>👁</button>
-        {puedeEditar && !anulada && (esBdc
+        {/* 🆕 NUEVO: Badge "NUEVO" si el registro acaba de llegar */}
+        {esNuevo && (
+          <span style={{
+            display: 'inline-block',
+            padding: '2px 6px',
+            borderRadius: '999px',
+            backgroundColor: '#0033A0',
+            color: 'white',
+            fontSize: '9px',
+            fontWeight: 800,
+            marginRight: '4px',
+            animation: 'fadeBadge 3s ease-out forwards',
+          }}>
+            🟢 NUEVO
+          </span>
+        )}
+        <button title="Expediente" style={btnAccion('#0033A0')} onClick={() => setExpediente({ fila: f, esBdc: tab === 'bdc' })}>👁</button>
+        {puedeEditar && !anulada && (tab === 'bdc'
           ? <button title="Editar" style={btnAccion('#0057D8')} onClick={() => setModalEditarBdc({ fila: f, copia: false })}>✏️</button>
           : <button title="Editar" style={btnAccion('#0057D8')} onClick={() => setModalEditar({ fila: f, copia: false })}>✏️</button>)}
-        {!esBdc && puedeOtorgar && !anulada && (
+        {tab !== 'bdc' && puedeOtorgar && !anulada && (
           <button title="Otorgar adicional / adelanto" style={btnAccion('#D97706')} onClick={() => setModalOtorgar(f)}>➕</button>
         )}
-        {puedeEditar && !anulada && (esBdc
+        {puedeEditar && !anulada && (tab === 'bdc'
           ? <button title="Duplicar" style={btnAccion('#7C3AED')} onClick={() => setModalEditarBdc({ fila: f, copia: true })}>📄</button>
           : <button title="Duplicar" style={btnAccion('#7C3AED')} onClick={() => setModalEditar({ fila: f, copia: true })}>📄</button>)}
         {puedeAnular && !anulada && (
-          <button title="Anular" style={btnAccion('#DC2626')} onClick={() => setModalAnular({ fila: f, esBdc })}>🚫</button>
+          <button title="Anular" style={btnAccion('#DC2626')} onClick={() => setModalAnular({ fila: f, esBdc: tab === 'bdc' })}>🚫</button>
         )}
       </>
     )
   }
 
-  const columnas = !esBdc ? [
+  const columnas = tab !== 'bdc' ? [
     { key: 'periodo', label: 'PERÍODO', tipo: 'fecha', valor: (f) => f.fecha_inicio, render: (f) => `${fmtFecha(f.fecha_inicio)} → ${fmtFecha(f.fecha_fin)}` },
     { key: 'planta_nombre', label: 'PLANTA', tipo: 'text' },
     ...(tab === 'asesor' ? [{ key: 'asesor_nombre', label: 'ASESOR', tipo: 'text', bold: true }] : []),
@@ -269,8 +260,47 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
     },
   ]
 
+  const visibles = aplicarFiltrosCliente(filas, filtros)
+
+  const renderIndicadorRT = () => {
+    const config = {
+      [RT_STATUS.CONNECTING]:    { bg: '#FEF3C7', color: '#92400E', text: '🟡 Conectando...' },
+      [RT_STATUS.LIVE]:          { bg: '#D1FAE5', color: '#065F46', text: '🟢 En vivo' },
+      [RT_STATUS.RECONNECTING]:  { bg: '#FFEDD5', color: '#9A3412', text: '🟠 Reconectando...' },
+      [RT_STATUS.ERROR]:         { bg: '#FEE2E2', color: '#991B1B', text: '🔴 Desconectado' },
+    }
+    const c = config[rtStatus]
+    return (
+      <span style={{
+        padding: '4px 10px', borderRadius: '999px',
+        backgroundColor: c.bg, color: c.color,
+        fontSize: '11px', fontWeight: 700,
+        display: 'inline-flex', alignItems: 'center', gap: '4px',
+      }}>
+        {c.text}
+      </span>
+    )
+  }
+
   return (
     <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
+      {/* 🆕 NUEVO: CSS para animación de highlight y fade del badge */}
+      <style>{`
+        @keyframes highlightFade {
+          0% { background-color: #dbeafe; }
+          70% { background-color: #dbeafe; }
+          100% { background-color: transparent; }
+        }
+        @keyframes fadeBadge {
+          0% { opacity: 1; transform: scale(1); }
+          70% { opacity: 1; transform: scale(1); }
+          100% { opacity: 0; transform: scale(0.8); }
+        }
+        .fila-nueva {
+          animation: highlightFade 3s ease-out forwards;
+        }
+      `}</style>
+
       {/* Tabs */}
       <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', flexWrap: 'wrap', alignItems: 'center' }}>
         {TABS.map((t) => (
@@ -283,7 +313,6 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
           </button>
         ))}
         <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px', alignItems: 'center' }}>
-          {/* 🔄 REALTIME: Indicador */}
           {renderIndicadorRT()}
           <Boton variante="outline" onClick={cargar} title="Refrescar manualmente">🔄</Boton>
           <Boton variante="outline" onClick={() => { exportarCSV(`stock_${tab}`, columnas, visibles); toast.success('CSV exportado') }}>📥 Exportar CSV</Boton>
@@ -293,13 +322,18 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
       <FiltrosRegistros
         filtros={filtros} setFiltros={setFiltros}
         plantas={plantas} proveedores={proveedores} grupos={grupos}
-        estados={esBdc ? ['activo', 'vencido', 'cancelado'] : ['activa', 'vencida', 'cancelada']}
+        estados={tab === 'bdc' ? ['activo', 'vencido', 'cancelado'] : ['activa', 'vencida', 'cancelada']}
       />
 
+      {/* 🆕 NUEVO: TablaRegistros con prop para aplicar clase de highlight */}
       <TablaRegistros
-        columnas={columnas} filas={visibles} cargando={cargando}
+        columnas={columnas}
+        filas={visibles}
+        cargando={cargando}
         vacioTexto="No hay registros con los filtros aplicados."
         renderAcciones={acciones}
+        // 🆕 NUEVO: Función que devuelve la clase CSS para cada fila
+        classNameFila={(f) => registrosNuevos.has(f.id) ? 'fila-nueva' : ''}
       />
 
       {modalEditar && (
