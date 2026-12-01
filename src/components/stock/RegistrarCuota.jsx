@@ -11,7 +11,6 @@ const solapan = (aIni, aFin, bIni, bFin) => {
   return new Date(aIni) <= new Date(bFin) && new Date(aFin) >= new Date(bIni)
 }
 
-// Oculta el indicador nativo para que solo se vea nuestro botón 📅
 const ESTILOS_FECHA = `
   .rc-date::-webkit-calendar-picker-indicator { display: none; opacity: 0; }
   .rc-date { cursor: pointer; }
@@ -29,6 +28,12 @@ const calendarBtnStyle = {
   padding: '2px', lineHeight: 1,
 }
 
+const EMPTY_PRODUCT = {
+  id_grupo: '', id_producto: '', cantidad: '', tipo_cuota: 'Bolsa',
+  fecha_inicio: '', fecha_fin: '', observaciones: '1',
+  compensacion: false, id_planta_alterna: '', cantidad_compensada: '',
+}
+
 export default function RegistrarCuota({ onVolver, rol }) {
   const [tipoRegistro, setTipoRegistro] = useState('planta')
   const [plantas, setPlantas] = useState([])
@@ -41,13 +46,17 @@ export default function RegistrarCuota({ onVolver, rol }) {
   const [idProveedor, setIdProveedor] = useState('')
   const [idAsesor, setIdAsesor] = useState('')
 
-  const [productosForm, setProductosForm] = useState([{
-    id_grupo: '', id_producto: '', cantidad: '', tipo_cuota: 'Bolsa',
-    fecha_inicio: '', fecha_fin: '', observaciones: '1',
-    compensacion: false, id_planta_alterna: '', cantidad_compensada: '',
-  }])
+  const [productosForm, setProductosForm] = useState([{ ...EMPTY_PRODUCT }])
   const [guardando, setGuardando] = useState(false)
   const [resumenPlanta, setResumenPlanta] = useState({})
+  
+  // Estados para el flujo de pendientes
+  const [pendientes, setPendientes] = useState(() => {
+    const saved = localStorage.getItem('sigmo_pendientes_asesor')
+    return saved ? JSON.parse(saved) : null
+  })
+  const [isResolvingPending, setIsResolvingPending] = useState(false)
+
   const dateRefs = useRef({})
 
   useEffect(() => {
@@ -64,6 +73,15 @@ export default function RegistrarCuota({ onVolver, rol }) {
     }
     cargarDatos()
   }, [])
+
+  // Sincronizar pendientes con localStorage
+  useEffect(() => {
+    if (pendientes) {
+      localStorage.setItem('sigmo_pendientes_asesor', JSON.stringify(pendientes))
+    } else {
+      localStorage.removeItem('sigmo_pendientes_asesor')
+    }
+  }, [pendientes])
 
   // ── Resumen de disponible para modo Asesor (anti-sobregiro) ──
   useEffect(() => {
@@ -107,7 +125,6 @@ export default function RegistrarCuota({ onVolver, rol }) {
 
   const camposObligatoriosCompletos = idPlanta && idProveedor && (tipoRegistro === 'planta' || idAsesor)
 
-  // ── Abrir el selector de fecha al pulsar el 📅 ──
   const abrirPicker = (key) => {
     const el = dateRefs.current[key]
     if (!el) return
@@ -120,11 +137,7 @@ export default function RegistrarCuota({ onVolver, rol }) {
   }
 
   const agregarProducto = () => {
-    setProductosForm([...productosForm, {
-      id_grupo: '', id_producto: '', cantidad: '', tipo_cuota: 'Bolsa',
-      fecha_inicio: '', fecha_fin: '', observaciones: '1',
-      compensacion: false, id_planta_alterna: '', cantidad_compensada: '',
-    }])
+    setProductosForm([...productosForm, { ...EMPTY_PRODUCT }])
   }
 
   const actualizarProducto = (index, campo, valor) => {
@@ -150,11 +163,55 @@ export default function RegistrarCuota({ onVolver, rol }) {
     if (productosForm.length > 1) setProductosForm(productosForm.filter((_, i) => i !== index))
   }
 
+  const resetFormulario = () => {
+    setProductosForm([{ ...EMPTY_PRODUCT }])
+    setIdPlanta('')
+    setIdProveedor('')
+    setIdAsesor('')
+    setIsResolvingPending(false)
+  }
+
+  const resolverPendiente = () => {
+    if (!pendientes) return
+    setTipoRegistro('asesor')
+    setIdPlanta(pendientes.idPlanta)
+    setIdProveedor(pendientes.idProveedor)
+    setProductosForm(pendientes.productos)
+    setIsResolvingPending(true)
+    setPendientes(null) // Oculta el banner
+  }
+
   const guardar = async () => {
     if (!idPlanta || !idProveedor) return toast.error('Selecciona Planta y Proveedor')
     if (tipoRegistro === 'asesor' && !idAsesor) return toast.error('Selecciona un Asesor')
 
-    for (const p of productosForm) {
+    let listaAGuardar = [...productosForm]
+    let pendientesNuevos = []
+
+    // Lógica para separar los que van a "Por Asesor"
+    if (tipoRegistro === 'planta') {
+      const normales = productosForm.filter(p => p.observaciones !== '2')
+      pendientesNuevos = productosForm.filter(p => p.observaciones === '2')
+
+      if (pendientesNuevos.length > 0) {
+        setPendientes({
+          idPlanta,
+          idProveedor,
+          productos: pendientesNuevos
+        })
+        listaAGuardar = normales
+
+        // Si todo lo que había era para asesor, no guardamos nada en la BD aún
+        if (listaAGuardar.length === 0) {
+          toast.success('Cuota(s) guardada(s) como pendiente(s) de Asesor.')
+          resetFormulario()
+          return
+        }
+      }
+    }
+
+    // Validaciones (solo para los que se van a guardar en la BD)
+    for (const p of listaAGuardar) {
       if (!p.id_grupo || !p.id_producto || !p.cantidad || !p.fecha_inicio || !p.fecha_fin) {
         return toast.error('Completa todos los campos de los productos')
       }
@@ -168,11 +225,9 @@ export default function RegistrarCuota({ onVolver, rol }) {
       }
     }
 
-    // ════════════════════════════════════════════════════════════
-    // 🛡️ VALIDACIÓN 1: producto repetido DENTRO del mismo formulario
-    // ════════════════════════════════════════════════════════════
+    // Validación: producto repetido en el mismo formulario
     const vistos = new Set()
-    for (const p of productosForm) {
+    for (const p of listaAGuardar) {
       if (vistos.has(p.id_producto)) {
         const nombre = productos.find((x) => x.id === p.id_producto)?.nombre || 'Un producto'
         return toast.error(`${nombre} aparece dos veces en el formulario. Elimina una fila o cámbiala.`, { duration: 5000 })
@@ -180,11 +235,8 @@ export default function RegistrarCuota({ onVolver, rol }) {
       vistos.add(p.id_producto)
     }
 
-    // ════════════════════════════════════════════════════════════
-    // 🛡️ VALIDACIÓN 2: registro duplicado CONTRA la base de datos
-    // (misma planta + proveedor + producto + tipo + fechas exactas)
-    // ════════════════════════════════════════════════════════════
-    for (const p of productosForm) {
+    // Validación: duplicado en BD
+    for (const p of listaAGuardar) {
       const nombre = productos.find((x) => x.id === p.id_producto)?.nombre || 'Producto'
       let q = supabase.from('cuotas')
         .select('id')
@@ -201,18 +253,16 @@ export default function RegistrarCuota({ onVolver, rol }) {
       if (error) return toast.error('Error validando duplicados: ' + error.message)
       if (data && data.length > 0) {
         return toast.error(
-          `Duplicado detectado: ya existe una cuota ${tipoRegistro === 'planta' ? 'de planta' : 'de asesor'} de ${nombre} para el período ${p.fecha_inicio} → ${p.fecha_fin}. Edítala en "Consultar y Editar" en lugar de crearla de nuevo.`,
+          `Duplicado detectado: ya existe una cuota ${tipoRegistro === 'planta' ? 'de planta' : 'de asesor'} de ${nombre} para el período ${p.fecha_inicio} → ${p.fecha_fin}. Edítala en "Consultar y Editar".`,
           { duration: 6000 }
         )
       }
     }
 
-    // ════════════════════════════════════════════════════════════
-    // 🛡️ VALIDACIÓN 3: sobregiro (solo modo Asesor)
-    // ════════════════════════════════════════════════════════════
+    // Validación: sobregiro (solo modo Asesor)
     if (tipoRegistro === 'asesor') {
       const porProducto = new Map()
-      productosForm.forEach((p) => {
+      listaAGuardar.forEach((p) => {
         const acc = porProducto.get(p.id_producto) || { totalNuevo: 0 }
         acc.totalNuevo += Number(p.cantidad || 0)
         porProducto.set(p.id_producto, acc)
@@ -220,7 +270,7 @@ export default function RegistrarCuota({ onVolver, rol }) {
       const errores = []
       for (const [idProd, info] of porProducto.entries()) {
         const nombre = productos.find((pr) => pr.id === idProd)?.nombre || 'Producto'
-        const ref = productosForm.find((x) => x.id_producto === idProd)
+        const ref = listaAGuardar.find((x) => x.id_producto === idProd)
         const [qPlanta, qAsesores] = await Promise.all([
           supabase.from('cuotas')
             .select('cantidad, cantidad_reasignada, cantidad_adicional, cantidad_adelanto, fecha_inicio, fecha_fin')
@@ -259,7 +309,7 @@ export default function RegistrarCuota({ onVolver, rol }) {
     setGuardando(true)
     try {
       const { data: { user } } = await supabase.auth.getUser()
-      for (const p of productosForm) {
+      for (const p of listaAGuardar) {
         const registro = {
           tipo_registro: tipoRegistro,
           id_planta: idPlanta,
@@ -271,7 +321,7 @@ export default function RegistrarCuota({ onVolver, rol }) {
           fecha_fin: p.fecha_fin,
           tipo_cuota: p.tipo_cuota,
           cantidad: Number(p.cantidad),
-          observaciones: parseInt(p.observaciones, 10),
+          observaciones: tipoRegistro === 'asesor' ? 2 : parseInt(p.observaciones, 10),
           compensacion: p.compensacion || false,
           id_planta_alterna: p.compensacion ? p.id_planta_alterna : null,
           cantidad_compensada: p.compensacion ? Number(p.cantidad_compensada || 0) : 0,
@@ -288,8 +338,14 @@ export default function RegistrarCuota({ onVolver, rol }) {
           usuario_id: user?.id,
         })
       }
-      toast.success('Cuota registrada exitosamente')
-      onVolver()
+
+      if (tipoRegistro === 'planta' && pendientesNuevos.length > 0) {
+        toast.success('Cuotas normales guardadas. Tienes pendientes por Asesor.');
+        resetFormulario()
+      } else {
+        toast.success('Cuota registrada exitosamente')
+        onVolver()
+      }
     } catch (error) {
       toast.error('Error al guardar: ' + error.message)
     } finally {
@@ -297,7 +353,6 @@ export default function RegistrarCuota({ onVolver, rol }) {
     }
   }
 
-  // ── Campo de fecha reutilizable con botón 📅 que abre el picker ──
   const CampoFecha = ({ label, value, onChange, readOnly, refKey }) => (
     <div>
       <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>{label}</label>
@@ -323,200 +378,234 @@ export default function RegistrarCuota({ onVolver, rol }) {
   )
 
   return (
-    <Card style={{ padding: '30px', maxWidth: '1200px', margin: '0 auto' }}>
-      <style>{ESTILOS_FECHA}</style>
-      <h2 style={{ color: '#0033A0', marginBottom: '20px', textAlign: 'center' }}>Registrar Nueva Cuota</h2>
+    <>
+      <Card style={{ padding: '30px', maxWidth: '1200px', margin: '0 auto', marginBottom: pendientes ? '100px' : '0' }}>
+        <style>{ESTILOS_FECHA}</style>
+        <h2 style={{ color: '#0033A0', marginBottom: '20px', textAlign: 'center' }}>Registrar Nueva Cuota</h2>
 
-      <div style={{ display: 'flex', gap: '10px', marginBottom: '20px', justifyContent: 'center' }}>
-        <Boton variante={tipoRegistro === 'planta' ? 'primary' : 'outline'} onClick={() => { setTipoRegistro('planta'); setIdAsesor('') }}>Por Planta</Boton>
-        <Boton variante={tipoRegistro === 'asesor' ? 'primary' : 'outline'} onClick={() => setTipoRegistro('asesor')}>Por Asesor</Boton>
-      </div>
+        <div style={{ display: 'flex', gap: '10px', marginBottom: '20px', justifyContent: 'center' }}>
+          <Boton variante={tipoRegistro === 'planta' ? 'primary' : 'outline'} onClick={() => { setTipoRegistro('planta'); setIdAsesor(''); setIsResolvingPending(false) }}>
+            Por Planta
+          </Boton>
+          <Boton variante={tipoRegistro === 'asesor' ? 'primary' : 'outline'} onClick={() => setTipoRegistro('asesor')}>
+            Por Asesor
+          </Boton>
+        </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: tipoRegistro === 'asesor' ? '1fr 1fr 1fr' : '1fr 1fr', gap: '20px', marginBottom: '20px' }}>
-        {tipoRegistro === 'asesor' && (
+        <div style={{ display: 'grid', gridTemplateColumns: tipoRegistro === 'asesor' ? '1fr 1fr 1fr' : '1fr 1fr', gap: '20px', marginBottom: '20px' }}>
+          {tipoRegistro === 'asesor' && (
+            <div>
+              <label style={{ display: 'block', marginBottom: '8px', fontWeight: 'bold', fontSize: '14px' }}>Asesor *</label>
+              <select value={idAsesor} onChange={(e) => setIdAsesor(e.target.value)}
+                style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db', fontSize: '14px', backgroundColor: 'white', color: 'black' }}>
+                <option value="">Seleccionar Asesor</option>
+                {asesores.map((a) => <option key={a.id_usuario} value={a.id_usuario}>{a.nombre_completo}</option>)}
+              </select>
+            </div>
+          )}
           <div>
-            <label style={{ display: 'block', marginBottom: '8px', fontWeight: 'bold', fontSize: '14px' }}>Asesor *</label>
-            <select value={idAsesor} onChange={(e) => setIdAsesor(e.target.value)}
-              style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db', fontSize: '14px', backgroundColor: 'white', color: 'black' }}>
-              <option value="">Seleccionar Asesor</option>
-              {asesores.map((a) => <option key={a.id_usuario} value={a.id_usuario}>{a.nombre_completo}</option>)}
+            <label style={{ display: 'block', marginBottom: '8px', fontWeight: 'bold', fontSize: '14px' }}>Planta *</label>
+            <select value={idPlanta} onChange={(e) => setIdPlanta(e.target.value)} disabled={isResolvingPending}
+              style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db', fontSize: '14px', backgroundColor: isResolvingPending ? '#f3f4f6' : 'white', color: 'black' }}>
+              <option value="">Seleccionar Planta</option>
+              {plantas.map((p) => <option key={p.id_planta} value={p.id_planta}>{p.nombre}</option>)}
             </select>
+            {idPlanta && <small style={{ color: '#0033A0', fontWeight: 'bold', marginTop: '5px', display: 'block' }}>ID: {plantas.find((p) => p.id_planta === idPlanta)?.codigo}</small>}
           </div>
-        )}
-        <div>
-          <label style={{ display: 'block', marginBottom: '8px', fontWeight: 'bold', fontSize: '14px' }}>Planta *</label>
-          <select value={idPlanta} onChange={(e) => setIdPlanta(e.target.value)}
-            style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db', fontSize: '14px', backgroundColor: 'white', color: 'black' }}>
-            <option value="">Seleccionar Planta</option>
-            {plantas.map((p) => <option key={p.id_planta} value={p.id_planta}>{p.nombre}</option>)}
-          </select>
-          {idPlanta && <small style={{ color: '#0033A0', fontWeight: 'bold', marginTop: '5px', display: 'block' }}>ID: {plantas.find((p) => p.id_planta === idPlanta)?.codigo}</small>}
+          <div>
+            <label style={{ display: 'block', marginBottom: '8px', fontWeight: 'bold', fontSize: '14px' }}>Proveedor *</label>
+            <select value={idProveedor} onChange={(e) => setIdProveedor(e.target.value)} disabled={isResolvingPending}
+              style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db', fontSize: '14px', backgroundColor: isResolvingPending ? '#f3f4f6' : 'white', color: 'black' }}>
+              <option value="">Seleccionar Proveedor</option>
+              {proveedores.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+            </select>
+            {idProveedor && <small style={{ color: '#0033A0', fontWeight: 'bold', marginTop: '5px', display: 'block' }}>ID: {proveedores.find((p) => p.id === idProveedor)?.codigo}</small>}
+          </div>
         </div>
-        <div>
-          <label style={{ display: 'block', marginBottom: '8px', fontWeight: 'bold', fontSize: '14px' }}>Proveedor *</label>
-          <select value={idProveedor} onChange={(e) => setIdProveedor(e.target.value)}
-            style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #d1d5db', fontSize: '14px', backgroundColor: 'white', color: 'black' }}>
-            <option value="">Seleccionar Proveedor</option>
-            {proveedores.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
-          </select>
-          {idProveedor && <small style={{ color: '#0033A0', fontWeight: 'bold', marginTop: '5px', display: 'block' }}>ID: {proveedores.find((p) => p.id === idProveedor)?.codigo}</small>}
-        </div>
-      </div>
 
-      {camposObligatoriosCompletos ? (
-        <>
-          <hr style={{ margin: '30px 0', border: 'none', borderTop: '2px solid #e5e7eb' }} />
-          <h3 style={{ color: '#0033A0', marginBottom: '20px', textAlign: 'center' }}>
-            {productosForm.length === 1 ? 'Producto Agregado (1)' : `Productos Agregados (${productosForm.length})`}
-          </h3>
+        {camposObligatoriosCompletos ? (
+          <>
+            <hr style={{ margin: '30px 0', border: 'none', borderTop: '2px solid #e5e7eb' }} />
+            <h3 style={{ color: '#0033A0', marginBottom: '20px', textAlign: 'center' }}>
+              {productosForm.length === 1 ? 'Producto Agregado (1)' : `Productos Agregados (${productosForm.length})`}
+            </h3>
 
-          {productosForm.map((prod, index) => {
-            const resumen = resumenPlanta[index]
-            return (
-              <div key={index} style={{ background: '#f9fafb', padding: '20px', borderRadius: '8px', marginBottom: '15px', position: 'relative', border: '1px solid #e5e7eb' }}>
-                <h4 style={{ color: '#0033A0', marginBottom: '15px', fontSize: '16px', fontWeight: 'bold', marginTop: 0, textAlign: 'center' }}>Producto N°{index + 1}</h4>
-                {productosForm.length > 1 && (
-                  <button onClick={() => eliminarProducto(index)}
-                    style={{ position: 'absolute', top: '10px', right: '10px', background: '#fee2e2', color: '#991b1b', border: 'none', borderRadius: '50%', width: '28px', height: '28px', cursor: 'pointer', fontWeight: 'bold', fontSize: '16px' }}>×</button>
-                )}
+            {productosForm.map((prod, index) => {
+              const resumen = resumenPlanta[index]
+              return (
+                <div key={index} style={{ background: '#f9fafb', padding: '20px', borderRadius: '8px', marginBottom: '15px', position: 'relative', border: '1px solid #e5e7eb' }}>
+                  <h4 style={{ color: '#0033A0', marginBottom: '15px', fontSize: '16px', fontWeight: 'bold', marginTop: 0, textAlign: 'center' }}>Producto N°{index + 1}</h4>
+                  {productosForm.length > 1 && !isResolvingPending && (
+                    <button onClick={() => eliminarProducto(index)}
+                      style={{ position: 'absolute', top: '10px', right: '10px', background: '#fee2e2', color: '#991b1b', border: 'none', borderRadius: '50%', width: '28px', height: '28px', cursor: 'pointer', fontWeight: 'bold', fontSize: '16px' }}>×</button>
+                  )}
 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '15px' }}>
-                  <div>
-                    <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Grupo Producto *</label>
-                    <select value={prod.id_grupo} onChange={(e) => actualizarProducto(index, 'id_grupo', e.target.value)}
-                      style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: 'white', color: 'black' }}>
-                      <option value="">Seleccionar</option>
-                      {grupos.map((g) => <option key={g.id} value={g.id}>{g.nombre}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Producto *</label>
-                    <select value={prod.id_producto} onChange={(e) => actualizarProducto(index, 'id_producto', e.target.value)} disabled={!prod.id_grupo}
-                      style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: !prod.id_grupo ? '#f3f4f6' : 'white', color: 'black' }}>
-                      <option value="">Seleccionar</option>
-                      {productos.filter((p) => p.id_grupo_producto === prod.id_grupo).map((p) => <option key={p.id} value={p.id}>{p.nombre} ({p.codigo})</option>)}
-                    </select>
-                    {!prod.id_grupo && <small style={{ color: '#6b7280', fontSize: '11px' }}>Primero selecciona un grupo</small>}
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Cantidad *</label>
-                    <input type="number" step="0.01" value={prod.cantidad} onChange={(e) => actualizarProducto(index, 'cantidad', e.target.value)} placeholder="0.00"
-                      style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: 'white', color: 'black', boxSizing: 'border-box' }} />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Tipo de Cuota *</label>
-                    <select value={prod.tipo_cuota} onChange={(e) => actualizarProducto(index, 'tipo_cuota', e.target.value)}
-                      style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: 'white', color: 'black' }}>
-                      <option value="Bolsa">Bolsa</option><option value="Diaria">Diaria</option><option value="Paquete">Paquete</option>
-                    </select>
-                  </div>
-
-                  <CampoFecha
-                    label="Fecha Inicio *"
-                    value={prod.fecha_inicio}
-                    onChange={(v) => actualizarProducto(index, 'fecha_inicio', v)}
-                    readOnly={false}
-                    refKey={`${index}-ini`}
-                  />
-                  <CampoFecha
-                    label="Fecha Fin *"
-                    value={prod.fecha_fin}
-                    onChange={(v) => actualizarProducto(index, 'fecha_fin', v)}
-                    readOnly={prod.tipo_cuota === 'Diaria'}
-                    refKey={`${index}-fin`}
-                  />
-
-                  <div>
-                    <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Observaciones *</label>
-                    <select value={prod.observaciones} onChange={(e) => actualizarProducto(index, 'observaciones', e.target.value)}
-                      style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: 'white', color: 'black' }}>
-                      <option value="0">0 - Sin stock</option>
-                      <option value="1">1 - Libre hasta agotar</option>
-                      <option value="2">2 - Cuota asignada por asesor</option>
-                      <option value="3">3 - Libre</option>
-                    </select>
-                  </div>
-                </div>
-
-                {tipoRegistro === 'asesor' && resumen && resumen.tieneCuotaPlanta && (
-                  <div style={{
-                    marginTop: '12px', padding: '12px 14px', borderRadius: '8px', fontSize: '13px',
-                    background: resumen.excedente > 0 ? '#FEE2E2' : '#DCFCE7',
-                    border: `1px solid ${resumen.excedente > 0 ? '#FCA5A5' : '#86EFAC'}`,
-                    color: resumen.excedente > 0 ? '#991B1B' : '#166534',
-                  }}>
-                    <strong>📊 Estado del disponible para este producto:</strong>
-                    <div style={{ marginTop: '6px', display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px' }}>
-                      <div><small>🏭 Planta</small><div style={{ fontWeight: 800 }}>{fmt(resumen.totalPlanta)}</div></div>
-                      <div><small>👥 Asignado</small><div style={{ fontWeight: 800 }}>{fmt(resumen.totalAsesorExistente)}</div></div>
-                      <div><small>➕ Este registro</small><div style={{ fontWeight: 800 }}>{fmt(resumen.totalNuevas)}</div></div>
-                      <div><small>{resumen.excedente > 0 ? '⚠️ Sobregiro' : '✅ Disponible'}</small>
-                        <div style={{ fontWeight: 800, color: resumen.excedente > 0 ? '#B91C1C' : '#047857' }}>
-                          {fmt(resumen.excedente > 0 ? resumen.excedente : (resumen.disponible - resumen.totalNuevas))} GLS
-                        </div>
-                      </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '15px' }}>
+                    <div>
+                      <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Grupo Producto *</label>
+                      <select value={prod.id_grupo} onChange={(e) => actualizarProducto(index, 'id_grupo', e.target.value)}
+                        style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: 'white', color: 'black' }}>
+                        <option value="">Seleccionar</option>
+                        {grupos.map((g) => <option key={g.id} value={g.id}>{g.nombre}</option>)}
+                      </select>
                     </div>
-                  </div>
-                )}
-                {tipoRegistro === 'asesor' && resumen && !resumen.tieneCuotaPlanta && prod.id_producto && prod.fecha_inicio && prod.fecha_fin && (
-                  <div style={{ marginTop: '12px', padding: '10px 14px', borderRadius: '8px', background: '#FEF3C7', border: '1px solid #FDE68A', color: '#92400E', fontSize: '12.5px' }}>
-                    ⚠️ <strong>No hay cuota de planta registrada</strong> para este producto y período. Debes registrarla primero.
-                  </div>
-                )}
+                    <div>
+                      <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Producto *</label>
+                      <select value={prod.id_producto} onChange={(e) => actualizarProducto(index, 'id_producto', e.target.value)} disabled={!prod.id_grupo}
+                        style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: !prod.id_grupo ? '#f3f4f6' : 'white', color: 'black' }}>
+                        <option value="">Seleccionar</option>
+                        {productos.filter((p) => p.id_grupo_producto === prod.id_grupo).map((p) => <option key={p.id} value={p.id}>{p.nombre} ({p.codigo})</option>)}
+                      </select>
+                      {!prod.id_grupo && <small style={{ color: '#6b7280', fontSize: '11px' }}>Primero selecciona un grupo</small>}
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Cantidad *</label>
+                      <input type="number" step="0.01" value={prod.cantidad} onChange={(e) => actualizarProducto(index, 'cantidad', e.target.value)} placeholder="0.00"
+                        style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: 'white', color: 'black', boxSizing: 'border-box' }} />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Tipo de Cuota *</label>
+                      <select value={prod.tipo_cuota} onChange={(e) => actualizarProducto(index, 'tipo_cuota', e.target.value)}
+                        style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: 'white', color: 'black' }}>
+                        <option value="Bolsa">Bolsa</option><option value="Diaria">Diaria</option><option value="Paquete">Paquete</option>
+                      </select>
+                    </div>
 
-                {idPlanta && prod.fecha_inicio && prod.fecha_fin && (
-                  <div style={{ marginTop: '12px' }}>
-                    <AvisoAdelantosPendientes
-                      idPlanta={idPlanta}
-                      fechaInicio={prod.fecha_inicio}
-                      fechaFin={prod.fecha_fin}
-                      onDescontar={(m) => actualizarProducto(index, 'cantidad', String(Math.max(0, Number(prod.cantidad || 0) - m)))}
+                    <CampoFecha
+                      label="Fecha Inicio *"
+                      value={prod.fecha_inicio}
+                      onChange={(v) => actualizarProducto(index, 'fecha_inicio', v)}
+                      readOnly={false}
+                      refKey={`${index}-ini`}
                     />
-                  </div>
-                )}
+                    <CampoFecha
+                      label="Fecha Fin *"
+                      value={prod.fecha_fin}
+                      onChange={(v) => actualizarProducto(index, 'fecha_fin', v)}
+                      readOnly={prod.tipo_cuota === 'Diaria'}
+                      refKey={`${index}-fin`}
+                    />
 
-                {tipoRegistro === 'planta' && (
-                  <div style={{ marginTop: '15px', padding: '15px', background: 'white', borderRadius: '6px', border: '1px solid #e5e7eb' }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}>
-                      <input type="checkbox" checked={prod.compensacion || false} onChange={(e) => actualizarProducto(index, 'compensacion', e.target.checked)} style={{ width: '18px', height: '18px' }} />
-                      <span style={{ fontWeight: 'bold', fontSize: '13px' }}>¿Compensación?</span>
-                    </label>
-                    {prod.compensacion && (
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', marginTop: '10px' }}>
-                        <div>
-                          <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Planta Alterna</label>
-                          <select value={prod.id_planta_alterna || ''} onChange={(e) => actualizarProducto(index, 'id_planta_alterna', e.target.value)}
-                            style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: 'white', color: 'black' }}>
-                            <option value="">Seleccionar</option>
-                            {plantas.filter((p) => p.id_planta !== idPlanta).map((p) => <option key={p.id_planta} value={p.id_planta}>{p.nombre}</option>)}
-                          </select>
-                        </div>
-                        <div>
-                          <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Cantidad Compensada</label>
-                          <input type="number" step="0.01" value={prod.cantidad_compensada || ''} onChange={(e) => actualizarProducto(index, 'cantidad_compensada', e.target.value)} placeholder="0.00"
-                            style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: 'white', color: 'black', boxSizing: 'border-box' }} />
-                        </div>
+                    {/* Ocultar campo Observaciones si estamos en modo Asesor */}
+                    {tipoRegistro === 'planta' && (
+                      <div>
+                        <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Observaciones *</label>
+                        <select value={prod.observaciones} onChange={(e) => actualizarProducto(index, 'observaciones', e.target.value)}
+                          style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: 'white', color: 'black' }}>
+                          <option value="0">0 - Sin stock</option>
+                          <option value="1">1 - Libre hasta agotar</option>
+                          <option value="2">2 - Cuota asignada por asesor</option>
+                          <option value="3">3 - Libre</option>
+                        </select>
                       </div>
                     )}
                   </div>
-                )}
-              </div>
-            )
-          })}
 
-          <div style={{ display: 'flex', gap: '15px', marginTop: '20px' }}>
-            <Boton variante="outline" onClick={agregarProducto}>+ Agregar Producto</Boton>
-            <Boton variante="primary" onClick={guardar} disabled={guardando} style={{ marginLeft: 'auto' }}>
-              {guardando ? 'Guardando…' : '💾 Guardar Cuota'}
-            </Boton>
+                  {tipoRegistro === 'asesor' && resumen && resumen.tieneCuotaPlanta && (
+                    <div style={{
+                      marginTop: '12px', padding: '12px 14px', borderRadius: '8px', fontSize: '13px',
+                      background: resumen.excedente > 0 ? '#FEE2E2' : '#DCFCE7',
+                      border: `1px solid ${resumen.excedente > 0 ? '#FCA5A5' : '#86EFAC'}`,
+                      color: resumen.excedente > 0 ? '#991B1B' : '#166534',
+                    }}>
+                      <strong>📊 Estado del disponible para este producto:</strong>
+                      <div style={{ marginTop: '6px', display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px' }}>
+                        <div><small>🏭 Planta</small><div style={{ fontWeight: 800 }}>{fmt(resumen.totalPlanta)}</div></div>
+                        <div><small>👥 Asignado</small><div style={{ fontWeight: 800 }}>{fmt(resumen.totalAsesorExistente)}</div></div>
+                        <div><small>➕ Este registro</small><div style={{ fontWeight: 800 }}>{fmt(resumen.totalNuevas)}</div></div>
+                        <div><small>{resumen.excedente > 0 ? '⚠️ Sobregiro' : '✅ Disponible'}</small>
+                          <div style={{ fontWeight: 800, color: resumen.excedente > 0 ? '#B91C1C' : '#047857' }}>
+                            {fmt(resumen.excedente > 0 ? resumen.excedente : (resumen.disponible - resumen.totalNuevas))} GLS
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                  {tipoRegistro === 'asesor' && resumen && !resumen.tieneCuotaPlanta && prod.id_producto && prod.fecha_inicio && prod.fecha_fin && (
+                    <div style={{ marginTop: '12px', padding: '10px 14px', borderRadius: '8px', background: '#FEF3C7', border: '1px solid #FDE68A', color: '#92400E', fontSize: '12.5px' }}>
+                      ⚠️ <strong>No hay cuota de planta registrada</strong> para este producto y período. Debes registrarla primero.
+                    </div>
+                  )}
+
+                  {idPlanta && prod.fecha_inicio && prod.fecha_fin && (
+                    <div style={{ marginTop: '12px' }}>
+                      <AvisoAdelantosPendientes
+                        idPlanta={idPlanta}
+                        fechaInicio={prod.fecha_inicio}
+                        fechaFin={prod.fecha_fin}
+                        onDescontar={(m) => actualizarProducto(index, 'cantidad', String(Math.max(0, Number(prod.cantidad || 0) - m)))}
+                      />
+                    </div>
+                  )}
+
+                  {tipoRegistro === 'planta' && (
+                    <div style={{ marginTop: '15px', padding: '15px', background: 'white', borderRadius: '6px', border: '1px solid #e5e7eb' }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}>
+                        <input type="checkbox" checked={prod.compensacion || false} onChange={(e) => actualizarProducto(index, 'compensacion', e.target.checked)} style={{ width: '18px', height: '18px' }} />
+                        <span style={{ fontWeight: 'bold', fontSize: '13px' }}>¿Compensación?</span>
+                      </label>
+                      {prod.compensacion && (
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', marginTop: '10px' }}>
+                          <div>
+                            <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Planta Alterna</label>
+                            <select value={prod.id_planta_alterna || ''} onChange={(e) => actualizarProducto(index, 'id_planta_alterna', e.target.value)}
+                              style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: 'white', color: 'black' }}>
+                              <option value="">Seleccionar</option>
+                              {plantas.filter((p) => p.id_planta !== idPlanta).map((p) => <option key={p.id_planta} value={p.id_planta}>{p.nombre}</option>)}
+                            </select>
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '12px' }}>Cantidad Compensada</label>
+                            <input type="number" step="0.01" value={prod.cantidad_compensada || ''} onChange={(e) => actualizarProducto(index, 'cantidad_compensada', e.target.value)} placeholder="0.00"
+                              style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', backgroundColor: 'white', color: 'black', boxSizing: 'border-box' }} />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+
+            <div style={{ display: 'flex', gap: '15px', marginTop: '20px' }}>
+              {!isResolvingPending && (
+                <Boton variante="outline" onClick={agregarProducto}>+ Agregar Producto</Boton>
+              )}
+              <Boton variante="primary" onClick={guardar} disabled={guardando} style={{ marginLeft: 'auto' }}>
+                {guardando ? 'Guardando…' : '💾 Guardar Cuota'}
+              </Boton>
+            </div>
+          </>
+        ) : (
+          <div style={{ textAlign: 'center', padding: '40px', color: '#6b7280' }}>
+            <p style={{ fontSize: '16px', marginBottom: '10px' }}>⚠️ Completa los campos obligatorios para continuar</p>
+            <p style={{ fontSize: '14px' }}>{tipoRegistro === 'asesor' ? 'Selecciona Asesor, Planta y Proveedor' : 'Selecciona Planta y Proveedor'}</p>
           </div>
-        </>
-      ) : (
-        <div style={{ textAlign: 'center', padding: '40px', color: '#6b7280' }}>
-          <p style={{ fontSize: '16px', marginBottom: '10px' }}>⚠️ Completa los campos obligatorios para continuar</p>
-          <p style={{ fontSize: '14px' }}>{tipoRegistro === 'asesor' ? 'Selecciona Asesor, Planta y Proveedor' : 'Selecciona Planta y Proveedor'}</p>
+        )}
+      </Card>
+
+      {/* Banner Inferior de Pendientes */}
+      {pendientes && (
+        <div style={{
+          position: 'fixed', bottom: '20px', left: '50%', transform: 'translateX(-50%)',
+          backgroundColor: '#FEF3C7', border: '1px solid #F59E0B', padding: '15px 25px',
+          borderRadius: '8px', boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.1)', zIndex: 9999,
+          display: 'flex', alignItems: 'center', gap: '20px', minWidth: '400px'
+        }}>
+          <span style={{ fontSize: '24px' }}>⚠️</span>
+          <div style={{ flex: 1 }}>
+            <strong style={{ color: '#92400E', display: 'block', fontSize: '14px' }}>
+              Tienes cuotas pendientes por asignar Asesor
+            </strong>
+            <span style={{ color: '#B45309', fontSize: '13px' }}>
+              Planta: {plantas.find(p => p.id_planta === pendientes.idPlanta)?.nombre} ({pendientes.productos.length} productos)
+            </span>
+          </div>
+          <Boton variante="primary" onClick={resolverPendiente} style={{ whiteSpace: 'nowrap' }}>
+            Resolver Ahora
+          </Boton>
         </div>
       )}
-    </Card>
+    </>
   )
 }
