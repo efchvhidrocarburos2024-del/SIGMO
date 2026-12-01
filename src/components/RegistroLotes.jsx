@@ -7,6 +7,7 @@ const AZUL = '#0033A0'
 const GRIS = '#6B7280'
 const MAX_POR_LOTE = 100000
 const CANTIDAD_INUSUAL = 5000
+const TASA_IGV = 1.18 // ✅ Factor IGV para convertir valor sin IGV → valor con IGV
 
 const overlayS = { position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.55)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000, padding: '20px' }
 const bloqueS = (bg, bd, color) => ({ background: bg, border: `1px solid ${bd}`, borderRadius: '8px', padding: '12px', fontSize: '13px', color, marginBottom: '12px' })
@@ -41,7 +42,10 @@ export default function RegistroLotes() {
   const inicioNum = parseInt(inicio, 10)
   const finNum = parseInt(fin, 10)
   const cantidad = !isNaN(inicioNum) && !isNaN(finNum) && finNum >= inicioNum ? finNum - inicioNum + 1 : 0
-  const valorTotal = cantidad * (parseFloat(valorSinIgv) || 0)
+
+  // ✅ NUEVO: Valor unitario con IGV (cálculo automático)
+  const valorUnitarioConIgv = (parseFloat(valorSinIgv) || 0) * TASA_IGV
+  const valorTotal = cantidad * valorUnitarioConIgv
 
   const expandidos = useMemo(() => {
     if (!prefijo || cantidad <= 0 || cantidad > MAX_POR_LOTE) return []
@@ -50,7 +54,7 @@ export default function RegistroLotes() {
     return arr
   }, [prefijo, inicioNum, finNum, cantidad])
 
-  // ── Validaciones de seguridad (las tuyas, reutilizadas) ──
+  // ── Validaciones de seguridad ──
   const validarForm = () => {
     if (!idPlanta) return 'Debe seleccionar una planta destino.'
     if (isNaN(inicioNum) || isNaN(finNum) || inicioNum <= 0 || finNum <= 0) return 'Los correlativos deben ser números enteros positivos.'
@@ -139,12 +143,30 @@ export default function RegistroLotes() {
           />
           <Input label="Correlativo Inicio (DEL)" type="number" value={inicio} onChange={(e) => setInicio(e.target.value)} required />
           <Input label="Correlativo Fin (AL)" type="number" value={fin} onChange={(e) => setFin(e.target.value)} required />
-          <Input label="Valor sin IGV (S/)" type="number" step="0.01" min="0" value={valorSinIgv} onChange={(e) => setValorSinIgv(e.target.value)} placeholder="Ej. 1.50" required />
+
+          {/* ✅ CAMBIO: Etiqueta actualizada a US$ */}
+          <Input
+            label="Valor unitario sin IGV (US$)"
+            type="number"
+            step="0.001"
+            min="0"
+            value={valorSinIgv}
+            onChange={(e) => setValorSinIgv(e.target.value)}
+            placeholder="Ej. 0.098"
+            required
+          />
+
           <Input label="Color" type="text" value={color} onChange={(e) => setColor(e.target.value)} placeholder="Ej. Rojo" required />
 
-          {cantidad > 0 && prefijo && (
+          {/* ✅ CAMBIO: Resumen sin prefijo, con valor en US$ e IGV incluido */}
+          {cantidad > 0 && (
             <div style={bloqueS('#F0F9FF', '#BAE6FD', '#0369A1')}>
-              Se crearán <strong>{cantidad}</strong> precintos: <strong>{prefijo}-{inicioNum}</strong> → <strong>{prefijo}-{finNum}</strong> · Valor total S/ {valorTotal.toFixed(2)}
+              Se crearán <strong>{cantidad.toLocaleString('es-PE')}</strong> precintos:{' '}
+              <strong>{inicioNum.toLocaleString('es-PE')}</strong> → <strong>{finNum.toLocaleString('es-PE')}</strong>
+              {' · '}
+              Valor unitario con IGV (18%): <strong>US$ {valorUnitarioConIgv.toFixed(4)}</strong>
+              {' · '}
+              Valor total: <strong>US$ {valorTotal.toFixed(2)}</strong>
             </div>
           )}
 
@@ -167,20 +189,27 @@ export default function RegistroLotes() {
 
             {/* A. Encabezado */}
             <div style={bloqueS('#F9FAFB', '#E5E7EB', '#374151')}>
-              <strong>{plantaSel?.nombre}</strong> ({prefijo}) · Color: <strong>{color}</strong> · Valor unit.: <strong>S/ {parseFloat(valorSinIgv || 0).toFixed(2)}</strong><br />
+              <strong>{plantaSel?.nombre}</strong> ({prefijo}) · Color: <strong>{color}</strong>
+              <br />
+              Valor unitario sin IGV: <strong>US$ {parseFloat(valorSinIgv || 0).toFixed(4)}</strong>
+              {' · '}
+              Valor unitario con IGV (18%): <strong>US$ {valorUnitarioConIgv.toFixed(4)}</strong>
+              <br />
               Fecha de recepción: <strong>hoy</strong> (la asigna el sistema al registrar)
             </div>
 
-            {/* B. Expansión del rango */}
+            {/* ✅ CAMBIO: Expansión del rango sin prefijo */}
             <div style={bloqueS('#F0F9FF', '#BAE6FD', '#0369A1')}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800 }}>
-                <span>{expandidos[0]} → {expandidos[expandidos.length - 1]}</span>
-                <span>{cantidad} precintos</span>
+                <span>{inicioNum.toLocaleString('es-PE')} → {finNum.toLocaleString('es-PE')}</span>
+                <span>{cantidad.toLocaleString('es-PE')} precintos</span>
               </div>
               <div style={{ marginTop: '6px', color: GRIS, fontSize: '12px' }}>
-                Muestra: {expandidos.slice(0, 3).join(', ')} … {expandidos.slice(-2).join(', ')}
+                Muestra: {inicioNum}, {inicioNum + 1}, {inicioNum + 2} … {finNum - 1}, {finNum}
               </div>
-              <div style={{ marginTop: '6px', fontWeight: 700 }}>Valor total del lote: S/ {valorTotal.toFixed(2)}</div>
+              <div style={{ marginTop: '6px', fontWeight: 700 }}>
+                Valor total del lote: US$ {valorTotal.toFixed(2)}
+              </div>
             </div>
 
             {/* C. Verificaciones */}
