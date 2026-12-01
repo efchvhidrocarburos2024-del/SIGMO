@@ -178,40 +178,15 @@ export default function RegistrarCuota({ onVolver, rol }) {
     setIdProveedor(pendientes.idProveedor)
     setProductosForm(pendientes.productos)
     setIsResolvingPending(true)
-    setPendientes(null) // Oculta el banner
+    setPendientes(null) // Oculta el banner temporalmente al entrar a resolver
   }
 
   const guardar = async () => {
     if (!idPlanta || !idProveedor) return toast.error('Selecciona Planta y Proveedor')
     if (tipoRegistro === 'asesor' && !idAsesor) return toast.error('Selecciona un Asesor')
 
-    let listaAGuardar = [...productosForm]
-    let pendientesNuevos = []
-
-    // Lógica para separar los que van a "Por Asesor"
-    if (tipoRegistro === 'planta') {
-      const normales = productosForm.filter(p => p.observaciones !== '2')
-      pendientesNuevos = productosForm.filter(p => p.observaciones === '2')
-
-      if (pendientesNuevos.length > 0) {
-        setPendientes({
-          idPlanta,
-          idProveedor,
-          productos: pendientesNuevos
-        })
-        listaAGuardar = normales
-
-        // Si todo lo que había era para asesor, no guardamos nada en la BD aún
-        if (listaAGuardar.length === 0) {
-          toast.success('Cuota(s) guardada(s) como pendiente(s) de Asesor.')
-          resetFormulario()
-          return
-        }
-      }
-    }
-
-    // Validaciones (solo para los que se van a guardar en la BD)
-    for (const p of listaAGuardar) {
+    // 1. Validaciones Generales
+    for (const p of productosForm) {
       if (!p.id_grupo || !p.id_producto || !p.cantidad || !p.fecha_inicio || !p.fecha_fin) {
         return toast.error('Completa todos los campos de los productos')
       }
@@ -225,9 +200,9 @@ export default function RegistrarCuota({ onVolver, rol }) {
       }
     }
 
-    // Validación: producto repetido en el mismo formulario
+    // 2. Validación: producto repetido en el mismo formulario
     const vistos = new Set()
-    for (const p of listaAGuardar) {
+    for (const p of productosForm) {
       if (vistos.has(p.id_producto)) {
         const nombre = productos.find((x) => x.id === p.id_producto)?.nombre || 'Un producto'
         return toast.error(`${nombre} aparece dos veces en el formulario. Elimina una fila o cámbiala.`, { duration: 5000 })
@@ -235,8 +210,8 @@ export default function RegistrarCuota({ onVolver, rol }) {
       vistos.add(p.id_producto)
     }
 
-    // Validación: duplicado en BD
-    for (const p of listaAGuardar) {
+    // 3. Validación: duplicado en BD
+    for (const p of productosForm) {
       const nombre = productos.find((x) => x.id === p.id_producto)?.nombre || 'Producto'
       let q = supabase.from('cuotas')
         .select('id')
@@ -259,10 +234,10 @@ export default function RegistrarCuota({ onVolver, rol }) {
       }
     }
 
-    // Validación: sobregiro (solo modo Asesor)
+    // 4. Validación: sobregiro (solo modo Asesor)
     if (tipoRegistro === 'asesor') {
       const porProducto = new Map()
-      listaAGuardar.forEach((p) => {
+      productosForm.forEach((p) => {
         const acc = porProducto.get(p.id_producto) || { totalNuevo: 0 }
         acc.totalNuevo += Number(p.cantidad || 0)
         porProducto.set(p.id_producto, acc)
@@ -270,7 +245,7 @@ export default function RegistrarCuota({ onVolver, rol }) {
       const errores = []
       for (const [idProd, info] of porProducto.entries()) {
         const nombre = productos.find((pr) => pr.id === idProd)?.nombre || 'Producto'
-        const ref = listaAGuardar.find((x) => x.id_producto === idProd)
+        const ref = productosForm.find((x) => x.id_producto === idProd)
         const [qPlanta, qAsesores] = await Promise.all([
           supabase.from('cuotas')
             .select('cantidad, cantidad_reasignada, cantidad_adicional, cantidad_adelanto, fecha_inicio, fecha_fin')
@@ -309,7 +284,9 @@ export default function RegistrarCuota({ onVolver, rol }) {
     setGuardando(true)
     try {
       const { data: { user } } = await supabase.auth.getUser()
-      for (const p of listaAGuardar) {
+      
+      // Guardamos TODOS los productos
+      for (const p of productosForm) {
         const registro = {
           tipo_registro: tipoRegistro,
           id_planta: idPlanta,
@@ -339,13 +316,27 @@ export default function RegistrarCuota({ onVolver, rol }) {
         })
       }
 
-      if (tipoRegistro === 'planta' && pendientesNuevos.length > 0) {
-        toast.success('Cuotas normales guardadas. Tienes pendientes por Asesor.');
-        resetFormulario()
+      // Si estábamos en modo Planta, evaluamos si hay que generar el pendiente
+      if (tipoRegistro === 'planta') {
+        const pendientesNuevos = productosForm.filter(p => p.observaciones === '2')
+        
+        if (pendientesNuevos.length > 0) {
+          setPendientes({
+            idPlanta,
+            idProveedor,
+            productos: pendientesNuevos
+          })
+          toast.success('Cuota de Planta guardada. Tienes pendientes por Asignar a Asesor.');
+          resetFormulario()
+        } else {
+          toast.success('Cuota registrada exitosamente')
+          onVolver()
+        }
       } else {
-        toast.success('Cuota registrada exitosamente')
+        toast.success('Cuota por Asesor registrada exitosamente')
         onVolver()
       }
+      
     } catch (error) {
       toast.error('Error al guardar: ' + error.message)
     } finally {
@@ -602,7 +593,7 @@ export default function RegistrarCuota({ onVolver, rol }) {
             </span>
           </div>
           <Boton variante="primary" onClick={resolverPendiente} style={{ whiteSpace: 'nowrap' }}>
-            Resolver Ahora
+            Registrar Pendiente
           </Boton>
         </div>
       )}
