@@ -14,6 +14,16 @@ export default function ListadoPrecintos() {
   const [totalRegistros, setTotalRegistros] = useState(0)
   const itemsPorPagina = 20
 
+  // --- Muestra el valor EXACTO guardado en BD (sin redondear a 2 decimales) ---
+  // Ej: 0.098 -> "0.098" | 0.1 -> "0.1" | 3 -> "3"
+  const formatearValor = (valor) => {
+    if (valor === null || valor === undefined || valor === '') return '0'
+    const num = Number(valor)
+    if (isNaN(num)) return String(valor)
+    // maximumFractionDigits alto para conservar los decimales reales del registro
+    return num.toLocaleString('en-US', { maximumFractionDigits: 6 })
+  }
+
   useEffect(() => {
     async function cargarPrecintos() {
       setCargando(true)
@@ -67,10 +77,10 @@ export default function ListadoPrecintos() {
       return
     }
 
-    const headers = ['Correlativo', 'Planta', 'Color', 'Valor sin IGV', 'Estado', 'Fecha de Recepcion']
+    const headers = ['Correlativo', 'Planta', 'Color', 'Valor (US$)', 'Estado', 'Fecha de Recepcion']
     const rows = data.map(p => [
       p.correlativo, p.plantas?.nombre || 'Sin Planta', p.color || '-',
-      p.valor_sin_igv?.toFixed(2) || '0.00', p.estado,
+      formatearValor(p.valor_sin_igv), p.estado,
       new Date(p.fecha_recepcion).toLocaleDateString('es-PE')
     ])
 
@@ -125,12 +135,12 @@ export default function ListadoPrecintos() {
     doc.text(filtrosAplicados, 40, 80)
 
     // Tabla
-    const tableColumn = ['Correlativo', 'Planta', 'Color', 'Valor (S/)', 'Estado', 'Fecha Recepción']
+    const tableColumn = ['Correlativo', 'Planta', 'Color', 'Valor (US$)', 'Estado', 'Fecha Recepción']
     const tableRows = data.map(p => [
       p.correlativo,
       p.plantas?.nombre || 'Sin Planta',
       p.color || '-',
-      `S/ ${p.valor_sin_igv?.toFixed(2) || '0.00'}`,
+      `US$ ${formatearValor(p.valor_sin_igv)}`,
       p.estado,
       new Date(p.fecha_recepcion).toLocaleDateString('es-PE')
     ])
@@ -227,7 +237,7 @@ export default function ListadoPrecintos() {
       ) : (
         <>
           <Tabla
-            columnas={['Correlativo', 'Planta', 'Color', 'Valor (S/)', 'Estado', 'Fecha']}
+            columnas={['Correlativo', 'Planta', 'Color', 'Valor (US$)', 'Estado', 'Fecha']}
             hayDatos={precintos.length > 0}
             vacio="No se encontraron precintos con estos filtros."
           >
@@ -238,7 +248,7 @@ export default function ListadoPrecintos() {
                 <td>
                   <Badge variante="secondary">{p.color || '-'}</Badge>
                 </td>
-                <td>S/ {p.valor_sin_igv?.toFixed(2) || '0.00'}</td>
+                <td>US$ {formatearValor(p.valor_sin_igv)}</td>
                 <td>
                   <Badge variante={varianteEstado(p.estado)}>{p.estado}</Badge>
                 </td>
