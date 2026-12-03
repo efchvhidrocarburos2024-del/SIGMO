@@ -308,7 +308,8 @@ function App() {
                 {pantallaAccesible === 'precintos' && <ListadoPrecintos />}
                 {pantallaAccesible === 'dashboard' && <Dashboard rol={rol} />}
                 {pantallaAccesible === 'reportes' && <Reportes />}
-                {pantallaAccesible === 'visualizar_viajes' && <VisualizarViajes />}
+                {/* ✅ CORREGIDO: VisualizarViajes ahora recibe rol y permisos (necesarios para anulación del drawer) */}
+                {pantallaAccesible === 'visualizar_viajes' && <VisualizarViajes rol={rol} permisos={permisos} />}
                 {pantallaAccesible === 'bitacora' && <Bitacora />}
                 {pantallaAccesible === 'conciliacion' && <Conciliacion />}
                 {pantallaAccesible === 'proyeccion' && <ProyeccionDemanda />}

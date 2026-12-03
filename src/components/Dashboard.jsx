@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../supabase'
+import toast from 'react-hot-toast'
 import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 import { PageHeader, Card, Select, Tabla, Spinner, Boton } from './ui'
 
@@ -122,6 +123,7 @@ export default function Dashboard({ rol = '' }) {
         setInventario(data)
       } catch (e) {
         console.error('Error cargando inventario:', e)
+        toast.error('Error al cargar inventario: ' + e.message)
         setInventario(null)
       } finally {
         setCargandoInv(false)
@@ -156,6 +158,7 @@ export default function Dashboard({ rol = '' }) {
         }
       } catch (e) {
         console.error('Error cargando actividad:', e)
+        toast.error('Error al cargar actividad: ' + e.message)
         setActividad(null); setActividadPrev(null)
       } finally {
         setCargandoAct(false)
