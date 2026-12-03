@@ -12,19 +12,23 @@ const AMBAR = '#D97706'
 
 const ROLES_GLOBALES_DASH = ['admin_sistema', 'analista_operaciones', 'jefe_operaciones', 'jefe_proyecto', 'auditor']
 
+// ✅ Estados operativos visibles (DEVUELTO excluido por decisión de negocio: estado muerto en el flujo actual)
 const COLORES_ESTADO = {
-  DISPONIBLE: '#16A34A', ASIGNADO: '#2563EB', DEVUELTO: '#D97706',
+  DISPONIBLE: '#16A34A', ASIGNADO: '#2563EB',
   EN_MAL_ESTADO: '#B45309', ROTO_EN_USO: '#DC2626', BAJA: '#6B7280'
 }
 
 const TARJETAS_ACTIVIDAD = [
-  { key: 'viajes_registrados', label: 'Viajes Registrados', icono: '🚚', goodUp: true },
-  { key: 'viajes_anulados', label: 'Viajes Anulados', icono: '🚫', goodUp: false },
-  { key: 'precintos_asignados', label: 'Precintos Asignados', icono: '🔒', goodUp: true },
-  { key: 'precintos_devueltos', label: 'Precintos Devueltos', icono: '↩️', goodUp: null },
-  { key: 'precintos_rotos', label: 'Roturas', icono: '💥', goodUp: false },
-  { key: 'precintos_degradados', label: 'Degradados / Baja', icono: '⚠️', goodUp: false },
+  { key: 'viajes_registrados', label: 'Viajes Registrados', icono: '🚚', goodUp: true, nav: { pantalla: 'visualizar_viajes', estado: 'TODOS' } },
+  { key: 'viajes_anulados', label: 'Viajes Anulados', icono: '🚫', goodUp: false, nav: { pantalla: 'visualizar_viajes', estado: 'ANULADA' } },
+  { key: 'precintos_asignados', label: 'Precintos Asignados', icono: '🔒', goodUp: true, nav: { pantalla: 'precintos', estado: 'ASIGNADO' } },
+  { key: 'precintos_liberados', label: 'Precintos Liberados', icono: '🔓', goodUp: null, nav: { pantalla: 'visualizar_viajes', estado: 'ANULADA' } },
+  { key: 'precintos_rotos', label: 'Roturas', icono: '💥', goodUp: false, nav: { pantalla: 'precintos', estado: 'ROTO_EN_USO' } },
+  { key: 'precintos_degradados', label: 'Degradados / Baja', icono: '⚠️', goodUp: false, nav: null },
 ]
+
+const aFechaLocal = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
 const obtenerRangos = (tipo) => {
   const ahora = new Date()
@@ -50,7 +54,12 @@ const obtenerRangos = (tipo) => {
   }
 
   const iso = (d) => (d ? d.toISOString() : null)
-  return { inicio: iso(inicio), fin: iso(fin), prevInicio: iso(prevInicio), prevFin: iso(prevFin) }
+  return {
+    inicio: iso(inicio), fin: iso(fin),
+    prevInicio: iso(prevInicio), prevFin: iso(prevFin),
+    inicioDia: inicio ? aFechaLocal(inicio) : '',
+    finDia: fin ? aFechaLocal(fin) : ''
+  }
 }
 
 const formatearFecha = (iso) =>
@@ -62,7 +71,7 @@ const formatearFecha = (iso) =>
 const formatearUSD = (v) =>
   Number(v || 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-export default function Dashboard({ rol = '' }) {
+export default function Dashboard({ rol = '', setPantalla }) {
   const [cargandoPerfil, setCargandoPerfil] = useState(true)
   const [plantas, setPlantas] = useState([])
   const [filtroPlanta, setFiltroPlanta] = useState('')
@@ -73,11 +82,18 @@ export default function Dashboard({ rol = '' }) {
   const [actividad, setActividad] = useState(null)
   const [actividadPrev, setActividadPrev] = useState(null)
   const [historial, setHistorial] = useState([])
+  const [alertas, setAlertas] = useState([])
 
   const [cargandoInv, setCargandoInv] = useState(true)
   const [cargandoAct, setCargandoAct] = useState(true)
   const [cargandoHist, setCargandoHist] = useState(true)
   const [tick, setTick] = useState(0)
+
+  const navegarConFiltro = (destino, clave, payload) => {
+    if (!setPantalla) return
+    if (payload) sessionStorage.setItem(clave, JSON.stringify(payload))
+    setPantalla(destino)
+  }
 
   useEffect(() => {
     async function cargarPerfil() {
@@ -169,6 +185,23 @@ export default function Dashboard({ rol = '' }) {
 
   useEffect(() => {
     if (cargandoPerfil) return
+    async function cargarAlertas() {
+      try {
+        const { data, error } = await supabase.rpc('fn_dashboard_alertas_reposicion', {
+          p_id_planta: filtroPlanta || null
+        })
+        if (error) throw error
+        setAlertas(Array.isArray(data) ? data : [])
+      } catch (e) {
+        console.error('Error cargando alertas:', e)
+        setAlertas([])
+      }
+    }
+    cargarAlertas()
+  }, [filtroPlanta, tick, cargandoPerfil])
+
+  useEffect(() => {
+    if (cargandoPerfil) return
     async function cargarHistorial() {
       setCargandoHist(true)
       try {
@@ -196,10 +229,10 @@ export default function Dashboard({ rol = '' }) {
     cargarHistorial()
   }, [filtroPlanta, filtroFecha, tick, cargandoPerfil])
 
+  // ✅ Solo estados operativos (DEVUELTO excluido)
   const conteos = inventario ? {
     DISPONIBLE: inventario.disponible || 0,
     ASIGNADO: inventario.asignado || 0,
-    DEVUELTO: inventario.devuelto || 0,
     EN_MAL_ESTADO: inventario.en_mal_estado || 0,
     ROTO_EN_USO: inventario.roto_en_uso || 0,
     BAJA: inventario.baja || 0,
@@ -210,6 +243,7 @@ export default function Dashboard({ rol = '' }) {
     : []
 
   const datosPlantas = inventario?.por_planta || []
+  const alertasActivas = alertas.filter(a => a.nivel !== 'OK')
 
   const renderDelta = (key, goodUp) => {
     if (!actividadPrev || !actividad) return null
@@ -227,6 +261,18 @@ export default function Dashboard({ rol = '' }) {
         {sube ? '▲' : '▼'} {Math.abs(pct)}% vs previo
       </span>
     )
+  }
+
+  const clickActividad = (t) => {
+    if (!t.nav) return
+    if (t.nav.pantalla === 'visualizar_viajes') {
+      const r = obtenerRangos(filtroFecha)
+      navegarConFiltro('visualizar_viajes', 'sigmo_nav_viajes', {
+        estado: t.nav.estado, desde: r.inicioDia, hasta: r.finDia
+      })
+    } else {
+      navegarConFiltro('precintos', 'sigmo_nav_precintos', { estado: t.nav.estado })
+    }
   }
 
   if (cargandoPerfil) return <Spinner />
@@ -276,12 +322,51 @@ export default function Dashboard({ rol = '' }) {
         </div>
       )}
 
+      {alertasActivas.length > 0 && (
+        <div style={{
+          marginBottom: '20px', padding: '14px 16px', borderRadius: '10px',
+          backgroundColor: '#fffbeb', border: '1px solid #fde68a'
+        }}>
+          <h3 style={{ margin: '0 0 10px 0', fontSize: '14px', color: '#92400E' }}>
+            ⚠️ Alertas de reposición de precintos
+          </h3>
+          {alertasActivas.map(a => (
+            <div key={a.id_planta} style={{
+              display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+              gap: '10px', flexWrap: 'wrap', padding: '8px 0',
+              borderBottom: '1px solid #fde68a'
+            }}>
+              <div style={{ fontSize: '13px', color: '#78350F' }}>
+                <strong>{a.nombre}</strong>
+                {' · '}stock <strong>{a.stock}</strong>
+                {' · '}punto de reposición <strong>{a.punto}</strong>
+                {' · '}consumo {a.promedio_diario}/día
+                <span style={{
+                  marginLeft: '8px', padding: '2px 8px', borderRadius: '10px', fontSize: '11px', fontWeight: 'bold',
+                  backgroundColor: a.nivel === 'CRITICO' ? '#FEE2E2' : '#FEF3C7',
+                  color: a.nivel === 'CRITICO' ? ROJO : AMBAR
+                }}>
+                  {a.nivel === 'CRITICO' ? '🔴 CRÍTICO' : '🟡 PRECAUCIÓN'}
+                </span>
+              </div>
+              <Boton
+                variante="secondary"
+                tamano="sm"
+                onClick={() => navegarConFiltro('proyeccion', 'sigmo_nav_proyeccion', { id_planta: a.id_planta })}
+              >
+                Ver proyección
+              </Boton>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div style={{
         display: 'flex', justifyContent: 'space-between', alignItems: 'baseline',
         marginTop: '8px', marginBottom: '12px'
       }}>
         <h3 style={{ margin: 0, color: AZUL, fontSize: '16px' }}>📦 Inventario a hoy</h3>
-        <span style={{ fontSize: '12px', color: GRIS }}>Corte actual · no le afecta el filtro de periodo</span>
+        <span style={{ fontSize: '12px', color: GRIS }}>Corte actual · clic en una tarjeta para ver el detalle</span>
       </div>
 
       {cargandoInv ? (
@@ -295,11 +380,18 @@ export default function Dashboard({ rol = '' }) {
             marginBottom: '20px'
           }}>
             {Object.entries(conteos).map(([estado, cantidad]) => (
-              <div key={estado} style={{
-                backgroundColor: 'var(--white)', padding: '15px', borderRadius: '8px',
-                boxShadow: '0 2px 4px rgba(0,0,0,0.1)', borderTop: `4px solid ${COLORES_ESTADO[estado]}`,
-                textAlign: 'center'
-              }}>
+              <div
+                key={estado}
+                onClick={() => navegarConFiltro('precintos', 'sigmo_nav_precintos', { estado })}
+                title={`Ver precintos en estado ${estado.replace(/_/g, ' ')}`}
+                style={{
+                  backgroundColor: 'var(--white)', padding: '15px', borderRadius: '8px',
+                  boxShadow: '0 2px 4px rgba(0,0,0,0.1)', borderTop: `4px solid ${COLORES_ESTADO[estado]}`,
+                  textAlign: 'center', cursor: 'pointer', transition: 'transform 0.15s'
+                }}
+                onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)' }}
+                onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)' }}
+              >
                 <h4 style={{ margin: '0 0 10px 0', fontSize: '12px', color: 'var(--text-light)' }}>
                   {estado.replace(/_/g, ' ')}
                 </h4>
@@ -344,6 +436,8 @@ export default function Dashboard({ rol = '' }) {
                         cx="50%"
                         cy="50%"
                         outerRadius={100}
+                        style={{ cursor: 'pointer' }}
+                        onClick={(d) => { if (d && d.name) navegarConFiltro('precintos', 'sigmo_nav_precintos', { estado: d.name }) }}
                         label={({ name, percent }) => `${name.replace(/_/g, ' ')} (${(percent * 100).toFixed(0)}%)`}
                       >
                         {datosTorta.map((entry, index) => (
@@ -401,10 +495,18 @@ export default function Dashboard({ rol = '' }) {
           marginBottom: '30px'
         }}>
           {TARJETAS_ACTIVIDAD.map(t => (
-            <div key={t.key} style={{
-              backgroundColor: 'var(--white)', padding: '15px', borderRadius: '8px',
-              boxShadow: '0 2px 4px rgba(0,0,0,0.1)', textAlign: 'center'
-            }}>
+            <div
+              key={t.key}
+              onClick={() => clickActividad(t)}
+              title={t.nav ? 'Ver registros de este indicador' : 'Indicador compuesto (sin destino único)'}
+              style={{
+                backgroundColor: 'var(--white)', padding: '15px', borderRadius: '8px',
+                boxShadow: '0 2px 4px rgba(0,0,0,0.1)', textAlign: 'center',
+                cursor: t.nav ? 'pointer' : 'default', transition: 'transform 0.15s'
+              }}
+              onMouseEnter={(e) => { if (t.nav) e.currentTarget.style.transform = 'translateY(-2px)' }}
+              onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)' }}
+            >
               <div style={{ fontSize: '22px', marginBottom: '6px' }}>{t.icono}</div>
               <h4 style={{ margin: '0 0 8px 0', fontSize: '12px', color: 'var(--text-light)' }}>
                 {t.label.toUpperCase()}
@@ -429,7 +531,14 @@ export default function Dashboard({ rol = '' }) {
               vacio="No hay movimientos en el periodo seleccionado."
             >
               {historial.map((h) => (
-                <tr key={h.id_historial}>
+                <tr
+                  key={h.id_historial}
+                  onClick={() => h.precintos?.correlativo && navegarConFiltro('precintos', 'sigmo_nav_precintos', { texto: h.precintos.correlativo })}
+                  title="Ver este precinto en el inventario"
+                  style={{ cursor: 'pointer' }}
+                  onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#f0f9ff' }}
+                  onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = '' }}
+                >
                   <td style={{ color: 'var(--text-light)', whiteSpace: 'nowrap' }}>
                     {formatearFecha(h.fecha)}
                   </td>
@@ -445,9 +554,14 @@ export default function Dashboard({ rol = '' }) {
                 </tr>
               ))}
             </Tabla>
-            <p style={{ fontSize: '12px', color: GRIS, margin: '10px 0 0 0' }}>
-              Mostrando los 15 movimientos más recientes del periodo y planta seleccionados.
-            </p>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '10px', flexWrap: 'wrap', gap: '10px' }}>
+              <p style={{ fontSize: '12px', color: GRIS, margin: 0 }}>
+                Mostrando los 15 movimientos más recientes del periodo y planta seleccionados.
+              </p>
+              <Boton variante="secondary" tamano="sm" onClick={() => setPantalla && setPantalla('bitacora')}>
+                Ver bitácora completa →
+              </Boton>
+            </div>
           </>
         )}
       </Card>
