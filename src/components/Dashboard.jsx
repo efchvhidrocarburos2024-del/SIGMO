@@ -260,7 +260,7 @@ export default function Dashboard({ rol = '' }) {
               { value: 'mes_pasado', label: 'Mes Pasado' },
               { value: 'ultimos_30_dias', label: 'Últimos 30 días' },
               { value: 'este_ano', label: 'Este Año' }
-            ]
+            ]}
           />
           <Boton variante="secondary" onClick={() => setTick(t => t + 1)}>🔄 Actualizar</Boton>
         </div>
@@ -387,7 +387,7 @@ export default function Dashboard({ rol = '' }) {
       }}>
         <h3 style={{ margin: 0, color: AZUL, fontSize: '16px' }}>🔄 Actividad del periodo</h3>
         <span style={{ fontSize: '12px', color: GRIS }}>
-          {filtroFecha === 'todo' ? 'Todo el histórico' : `Periodo seleccionado · compara vs periodo previo`}
+          {filtroFecha === 'todo' ? 'Todo el histórico' : 'Periodo seleccionado · compara vs periodo previo'}
         </span>
       </div>
 
