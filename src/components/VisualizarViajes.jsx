@@ -1,7 +1,10 @@
 import { useState, useEffect, useRef } from 'react'
 import { supabase } from '../supabase'
 import toast from 'react-hot-toast'
+import jsPDF from 'jspdf'
+import autoTable from 'jspdf-autotable'
 import { PageHeader, Card, Input, Select, Boton, Tabla, Badge, Spinner } from './ui'
+import { tienePermiso, PERMISOS_PRECINTOS } from '../utils/permisos'
 
 const AZUL = '#0033A0'
 const ROJO = '#DC2626'
@@ -17,20 +20,23 @@ const formatearFecha = (iso) =>
     hour: '2-digit', minute: '2-digit', hour12: false
   })
 
-// ✅ Helper de fecha local → "YYYY-MM-DD" (para inputs type=date)
+// ✅ Helper de fecha local → "YYYY-MM-DD"
 const aFechaLocal = (d) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
-export default function VisualizarViajes() {
+// ✅ Celda CSV segura: entrecomilla y escapa comillas internas
+const celdaCSV = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`
+
+export default function VisualizarViajes({ rol = '', permisos = [] }) {
   // ═══════════ ESTADOS: Datos ═══════════
   const [viajes, setViajes] = useState([])
   const [totalRegistros, setTotalRegistros] = useState(0)
   const [cargando, setCargando] = useState(true)
+  const [tick, setTick] = useState(0) // refresco manual tras anular
 
   // ═══════════ ESTADOS: Perfil y restricción por rol ═══════════
   const [cargandoPerfil, setCargandoPerfil] = useState(true)
-  const [rolUsuario, setRolUsuario] = useState('')
-  const [plantaBloqueada, setPlantaBloqueada] = useState(null) // { id, nombre } si el usuario es de planta
+  const [plantaBloqueada, setPlantaBloqueada] = useState(null)
 
   // ═══════════ ESTADOS: Filtros (en vivo) ═══════════
   const [plantas, setPlantas] = useState([])
@@ -61,8 +67,20 @@ export default function VisualizarViajes() {
   const [viajeSeleccionado, setViajeSeleccionado] = useState(null)
   const [mostrarDrawer, setMostrarDrawer] = useState(false)
 
+  // ═══════════ ESTADOS: Exportación ═══════════
+  const [exportando, setExportando] = useState('') // '' | 'csv' | 'pdf'
+
+  // ═══════════ ESTADOS: Anulación ═══════════
+  const [modalAnulacion, setModalAnulacion] = useState(false)
+  const [motivoAnulacion, setMotivoAnulacion] = useState('')
+  const [errorAnulacion, setErrorAnulacion] = useState('')
+  const [anulando, setAnulando] = useState(false)
+
+  // ✅ Permiso de anulación: mismos criterios que la pantalla Excepciones
+  const puedeAnular = tienePermiso(rol, permisos, PERMISOS_PRECINTOS.EXCEPCIONES, 'viajes')
+
   // ═══════════════════════════════════════════════════════════════
-  //  CARGA INICIAL: perfil del usuario (restricción por rol)
+  //  CARGA INICIAL: perfil (restricción de planta por rol)
   // ═══════════════════════════════════════════════════════════════
   useEffect(() => {
     async function cargarPerfil() {
@@ -71,19 +89,13 @@ export default function VisualizarViajes() {
         if (user) {
           const { data } = await supabase
             .from('usuarios')
-            .select('id_planta, roles ( codigo ), plantas ( nombre )')
+            .select('id_planta, plantas ( nombre )')
             .eq('id_usuario', user.id)
             .single()
 
-          if (data) {
-            const rolUser = data.roles?.codigo?.toLowerCase() || ''
-            setRolUsuario(rolUser)
-
-            // Usuario de planta (no global): se bloquea el selector a su planta
-            if (!ROLES_GLOBALES_VISTA.includes(rolUser) && data.id_planta) {
-              setPlantaBloqueada({ id: data.id_planta, nombre: data.plantas?.nombre || 'Mi planta' })
-              setFiltroPlanta(data.id_planta)
-            }
+          if (data && !ROLES_GLOBALES_VISTA.includes(rol) && data.id_planta) {
+            setPlantaBloqueada({ id: data.id_planta, nombre: data.plantas?.nombre || 'Mi planta' })
+            setFiltroPlanta(data.id_planta)
           }
         }
       } catch (err) {
@@ -93,7 +105,7 @@ export default function VisualizarViajes() {
       }
     }
     cargarPerfil()
-  }, [])
+  }, [rol])
 
   // ═══════════ CARGA INICIAL: plantas ═══════════
   useEffect(() => {
@@ -119,7 +131,7 @@ export default function VisualizarViajes() {
   }, [])
 
   // ═══════════════════════════════════════════════════════════════
-  //  AUTOCOMPLETADO SCOP: sugerencias con debounce (≥4 dígitos)
+  //  AUTOCOMPLETADO SCOP (≥4 dígitos, debounce 300 ms)
   // ═══════════════════════════════════════════════════════════════
   useEffect(() => {
     const valor = filtroSCOP.trim()
@@ -144,7 +156,6 @@ export default function VisualizarViajes() {
         setSugerenciasScop(lista)
 
         if (lista.length === 1 && lista[0].scop !== valor) {
-          // Coincidencia única → autoselección sin clic
           setMostrarDropdownScop(false)
           setFiltroSCOP(lista[0].scop)
           setScopAplicado(lista[0].scop)
@@ -197,10 +208,24 @@ export default function VisualizarViajes() {
   }, [filtroSCOP, scopAplicado])
 
   // ═══════════════════════════════════════════════════════════════
+  //  ✅ FUENTE ÚNICA DE FILTROS: se usa en tabla, conteo y exportaciones
+  // ═══════════════════════════════════════════════════════════════
+  const conFiltrosActuales = (query) => {
+    if (filtroPlanta) query = query.eq('id_planta', filtroPlanta)
+    if (filtroEstado !== 'TODOS') query = query.eq('estado', filtroEstado)
+    if (filtroTipoVenta !== 'TODOS') query = query.eq('tipo_venta', filtroTipoVenta)
+    if (filtroUsuario !== 'TODOS') query = query.eq('usuario_email', filtroUsuario)
+    if (scopAplicado) query = query.ilike('scop', `%${scopAplicado}%`)
+    if (filtroFechaDesde) query = query.gte('fecha_asignacion', new Date(filtroFechaDesde + 'T00:00:00').toISOString())
+    if (filtroFechaHasta) query = query.lte('fecha_asignacion', new Date(filtroFechaHasta + 'T23:59:59').toISOString())
+    return query
+  }
+
+  // ═══════════════════════════════════════════════════════════════
   //  CARGA DE VIAJES (conteo exacto + página actual)
   // ═══════════════════════════════════════════════════════════════
   useEffect(() => {
-    if (cargandoPerfil) return // espera el perfil para no filtrar mal
+    if (cargandoPerfil) return
 
     async function cargarViajes() {
       setCargando(true)
@@ -220,16 +245,7 @@ export default function VisualizarViajes() {
         const from = paginaActual * itemsPorPagina
         const to = from + itemsPorPagina - 1
 
-        let query = supabase.from('vista_viajes_completa').select('*')
-        if (filtroPlanta) query = query.eq('id_planta', filtroPlanta)
-        if (filtroEstado !== 'TODOS') query = query.eq('estado', filtroEstado)
-        if (filtroTipoVenta !== 'TODOS') query = query.eq('tipo_venta', filtroTipoVenta)
-        if (filtroUsuario !== 'TODOS') query = query.eq('usuario_email', filtroUsuario)
-        if (scopAplicado) query = query.ilike('scop', `%${scopAplicado}%`)
-        if (filtroFechaDesde) query = query.gte('fecha_asignacion', new Date(filtroFechaDesde + 'T00:00:00').toISOString())
-        if (filtroFechaHasta) query = query.lte('fecha_asignacion', new Date(filtroFechaHasta + 'T23:59:59').toISOString())
-
-        const { data, error } = await query
+        const { data, error } = await conFiltrosActuales(supabase.from('vista_viajes_completa').select('*'))
           .order('fecha_asignacion', { ascending: false })
           .range(from, to)
 
@@ -245,19 +261,207 @@ export default function VisualizarViajes() {
       }
     }
     cargarViajes()
-  }, [paginaActual, cargandoPerfil, filtroPlanta, filtroEstado, filtroTipoVenta, filtroUsuario, scopAplicado, filtroFechaDesde, filtroFechaHasta])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paginaActual, tick, cargandoPerfil, filtroPlanta, filtroEstado, filtroTipoVenta, filtroUsuario, scopAplicado, filtroFechaDesde, filtroFechaHasta])
 
-  // ═══════════ DRAWER: Escape + bloqueo de scroll ═══════════
+  // ═══════════ DRAWER + MODAL: Escape jerárquico + bloqueo de scroll ═══════════
   useEffect(() => {
-    if (!mostrarDrawer) return
-    const manejarTecla = (e) => { if (e.key === 'Escape') cerrarDetalle() }
+    if (!mostrarDrawer && !modalAnulacion) return
+    const manejarTecla = (e) => {
+      if (e.key !== 'Escape') return
+      if (modalAnulacion) setModalAnulacion(false)   // 1º cierra el modal
+      else cerrarDetalle()                            // 2º cierra el drawer
+    }
     document.addEventListener('keydown', manejarTecla)
     document.body.style.overflow = 'hidden'
     return () => {
       document.removeEventListener('keydown', manejarTecla)
       document.body.style.overflow = ''
     }
-  }, [mostrarDrawer])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mostrarDrawer, modalAnulacion])
+
+  // ═══════════════════════════════════════════════════════════════
+  //  ✅ EXPORTACIÓN: set COMPLETO en bloques de 1000 (sin truncamiento)
+  // ═══════════════════════════════════════════════════════════════
+  const obtenerTodosLosViajes = async () => {
+    const BLOQUE = 1000
+    const MAXIMO = 50000
+    let todos = []
+    let from = 0
+
+    for (;;) {
+      const { data, error } = await conFiltrosActuales(supabase.from('vista_viajes_completa').select('*'))
+        .order('fecha_asignacion', { ascending: false })
+        .range(from, from + BLOQUE - 1)
+
+      if (error) throw error
+      todos = todos.concat(data || [])
+      if (!data || data.length < BLOQUE) break
+      from += BLOQUE
+      if (todos.length >= MAXIMO) {
+        toast.error('Exportación limitada a 50,000 registros. Refina los filtros.')
+        break
+      }
+    }
+    return todos
+  }
+
+  // Resumen de filtros activos (para el encabezado del PDF)
+  const resumenFiltros = () => {
+    const partes = []
+    if (filtroPlanta) partes.push(`Planta: ${plantas.find(p => p.id_planta === filtroPlanta)?.nombre || filtroPlanta}`)
+    if (filtroEstado !== 'TODOS') partes.push(`Estado: ${filtroEstado}`)
+    if (filtroTipoVenta !== 'TODOS') partes.push(`Tipo: ${filtroTipoVenta}`)
+    if (filtroUsuario !== 'TODOS') partes.push(`Usuario: ${filtroUsuario}`)
+    if (scopAplicado) partes.push(`SCOP: ${scopAplicado}`)
+    if (filtroFechaDesde) partes.push(`Desde: ${filtroFechaDesde}`)
+    if (filtroFechaHasta) partes.push(`Hasta: ${filtroFechaHasta}`)
+    return partes.length ? partes.join(' | ') : 'Sin filtros (todo el historial)'
+  }
+
+  // ✅ EXPORTAR EXCEL (CSV)
+  const exportarCSV = async () => {
+    setExportando('csv')
+    try {
+      const data = await obtenerTodosLosViajes()
+      if (!data.length) {
+        toast.error('No hay datos para exportar con los filtros actuales')
+        return
+      }
+
+      const headers = ['Rango', 'SCOP', 'Tipo', 'Cantidad', 'Planta', 'Estado', 'Fecha', 'Usuario', 'Galonaje Total', 'Observaciones']
+      const rows = data.map(v => [
+        `${v.correlativo_del || '-'} → ${v.correlativo_al || '-'}`,
+        v.scop,
+        v.tipo_venta === 'TERCEROS' ? 'Terceros' : 'Mayorista',
+        v.cantidad_precintos,
+        v.planta_nombre || 'Sin Planta',
+        v.estado,
+        formatearFecha(v.fecha_asignacion),
+        v.usuario_email || 'Sistema',
+        v.galonaje_total != null ? Number(v.galonaje_total) : '',
+        v.observaciones || ''
+      ])
+
+      const csv = [headers.map(celdaCSV).join(','), ...rows.map(r => r.map(celdaCSV).join(','))].join('\n')
+      const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.setAttribute('download', `Viajes_${new Date().toISOString().slice(0, 10)}.csv`)
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      URL.revokeObjectURL(url)
+
+      toast.success(`Excel exportado: ${data.length} viajes`)
+    } catch (e) {
+      console.error('Error exportando CSV:', e)
+      toast.error('Error al exportar: ' + e.message)
+    } finally {
+      setExportando('')
+    }
+  }
+
+  // ✅ EXPORTAR PDF
+  const exportarPDF = async () => {
+    setExportando('pdf')
+    try {
+      const data = await obtenerTodosLosViajes()
+      if (!data.length) {
+        toast.error('No hay datos para generar el PDF')
+        return
+      }
+
+      const doc = new jsPDF('landscape', 'pt', 'a4')
+
+      doc.setFontSize(18)
+      doc.setTextColor(11, 95, 165)
+      doc.text('PETROAMÉRICA', 40, 40)
+
+      doc.setFontSize(12)
+      doc.setTextColor(50, 50, 50)
+      doc.text('Reporte de Registro de Viajes', 40, 60)
+
+      doc.setFontSize(10)
+      doc.setTextColor(100, 100, 100)
+      doc.text(`Generado el: ${new Date().toLocaleString('es-PE')} | ${resumenFiltros()}`, 40, 80)
+      doc.text(`Total de viajes: ${data.length}`, 40, 94)
+
+      autoTable(doc, {
+        head: [['Rango', 'SCOP', 'Tipo', 'Cant.', 'Planta', 'Estado', 'Fecha', 'Usuario', 'Observaciones']],
+        body: data.map(v => [
+          `${v.correlativo_del || '-'} → ${v.correlativo_al || '-'}`,
+          v.scop,
+          v.tipo_venta === 'TERCEROS' ? 'Terceros' : 'Mayorista',
+          v.cantidad_precintos,
+          v.planta_nombre || 'Sin Planta',
+          v.estado,
+          formatearFecha(v.fecha_asignacion),
+          v.usuario_email || 'Sistema',
+          v.observaciones || '-'
+        ]),
+        startY: 110,
+        theme: 'grid',
+        styles: { fontSize: 8, cellPadding: 4 },
+        headStyles: { fillColor: [11, 95, 165], textColor: 255, fontStyle: 'bold' },
+        alternateRowStyles: { fillColor: [243, 244, 246] },
+        margin: { top: 100, left: 40, right: 40 },
+        columnStyles: { 8: { cellWidth: 140 } }
+      })
+
+      const pageCount = doc.internal.getNumberOfPages()
+      for (let i = 1; i <= pageCount; i++) {
+        doc.setPage(i)
+        doc.setFontSize(8)
+        doc.setTextColor(150, 150, 150)
+        doc.text(`Página ${i} de ${pageCount} - SIGMO · Visualizar Registro de Viajes`, 40, doc.internal.pageSize.height - 20)
+      }
+
+      doc.save(`Reporte_Viajes_${new Date().toISOString().slice(0, 10)}.pdf`)
+      toast.success(`PDF generado: ${data.length} viajes`)
+    } catch (e) {
+      console.error('Error generando PDF:', e)
+      toast.error('Error al generar PDF: ' + e.message)
+    } finally {
+      setExportando('')
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════════════
+  //  ✅ ANULACIÓN DESDE EL DRAWER
+  // ═══════════════════════════════════════════════════════════════
+  const confirmarAnulacion = async () => {
+    if (motivoAnulacion.trim().length < 5) {
+      setErrorAnulacion('El motivo debe tener al menos 5 caracteres.')
+      return
+    }
+
+    setAnulando(true)
+    setErrorAnulacion('')
+    try {
+      const { data, error } = await supabase.rpc('fn_anular_venta_caida', {
+        p_id_transaccion: viajeSeleccionado.id_transaccion,
+        p_motivo: motivoAnulacion.trim()
+      })
+      if (error) throw error
+
+      const res = typeof data === 'string' ? JSON.parse(data) : data
+      if (res && res.success === false) throw new Error(res.error || 'No se pudo anular el viaje')
+
+      toast.success('Viaje anulado y precintos liberados correctamente')
+      setModalAnulacion(false)
+      setMotivoAnulacion('')
+      setMostrarDrawer(false)
+      setTick(t => t + 1) // refresco de la tabla sin recargar la página
+    } catch (e) {
+      console.error('Error anulando viaje:', e)
+      setErrorAnulacion(e.message)
+    } finally {
+      setAnulando(false)
+    }
+  }
 
   // ═══════════════════════════════════════════════════════════════
   //  HELPERS
@@ -269,11 +473,10 @@ export default function VisualizarViajes() {
 
   const cambiarFecha = (setter) => (e) => {
     setter(e.target.value)
-    setAtajoActivo(null) // edición manual desactiva el chip
+    setAtajoActivo(null)
     setPaginaActual(0)
   }
 
-  // ✅ Atajos rápidos de fecha
   const aplicarAtajo = (tipo) => {
     const hoy = new Date()
     let desde = '', hasta = ''
@@ -299,7 +502,7 @@ export default function VisualizarViajes() {
   }
 
   const limpiarFiltros = () => {
-    setFiltroPlanta(plantaBloqueada ? plantaBloqueada.id : '') // la planta bloqueada NO se limpia
+    setFiltroPlanta(plantaBloqueada ? plantaBloqueada.id : '')
     setFiltroEstado('TODOS')
     setFiltroTipoVenta('TODOS')
     setFiltroUsuario('TODOS')
@@ -332,12 +535,21 @@ export default function VisualizarViajes() {
   return (
     <div className="page-container" style={{ maxWidth: '1400px' }}>
       <PageHeader titulo="Visualizar Registro de Viajes">
-        <Boton variante="secondary" onClick={() => setMostrarFiltros(!mostrarFiltros)}>
-          {mostrarFiltros ? '🔼 Ocultar Filtros' : '🔽 Mostrar Filtros'}
-        </Boton>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          {/* ✅ Exportaciones con filtros activos */}
+          <Boton variante="success" onClick={exportarCSV} disabled={cargando || exportando !== ''}>
+            {exportando === 'csv' ? '⏳ Exportando...' : '📥 Excel'}
+          </Boton>
+          <Boton variante="danger" onClick={exportarPDF} disabled={cargando || exportando !== ''}>
+            {exportando === 'pdf' ? '⏳ Generando...' : '📄 PDF'}
+          </Boton>
+          <Boton variante="secondary" onClick={() => setMostrarFiltros(!mostrarFiltros)}>
+            {mostrarFiltros ? '🔼 Ocultar Filtros' : '🔽 Mostrar Filtros'}
+          </Boton>
+        </div>
       </PageHeader>
 
-      {/* ✅ Aviso de restricción por rol */}
+      {/* Aviso de restricción por rol */}
       {plantaBloqueada && (
         <div style={{
           marginBottom: '16px', padding: '10px 14px', borderRadius: '8px',
@@ -391,7 +603,7 @@ export default function VisualizarViajes() {
           </div>
 
           <div className="form-row">
-            {/* ✅ SCOP con autocompletado */}
+            {/* SCOP con autocompletado */}
             <div className="form-group" style={{ position: 'relative' }}>
               <label className="form-label">Buscar por SCOP</label>
               <input
@@ -408,9 +620,7 @@ export default function VisualizarViajes() {
                 }}
               />
               {buscandoScop && (
-                <div style={{ position: 'absolute', right: '12px', top: '38px', fontSize: '12px', color: GRIS }}>
-                  🔍
-                </div>
+                <div style={{ position: 'absolute', right: '12px', top: '38px', fontSize: '12px', color: GRIS }}>🔍</div>
               )}
 
               {mostrarDropdownScop && sugerenciasScop.length > 0 && (
@@ -452,7 +662,6 @@ export default function VisualizarViajes() {
               )}
             </div>
 
-            {/* ✅ Filtro por usuario */}
             <Select
               label="Usuario que registró"
               value={filtroUsuario}
@@ -481,7 +690,7 @@ export default function VisualizarViajes() {
             </div>
           </div>
 
-          {/* ✅ Atajos rápidos de fecha */}
+          {/* Atajos rápidos de fecha */}
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '4px' }}>
             {ATAJOS.map(a => (
               <button
@@ -695,6 +904,98 @@ export default function VisualizarViajes() {
                 </div>
               </>
             )}
+
+            {/* ✅ ZONA DE RIESGO: anulación (solo rol autorizado + viaje ASIGNADA) */}
+            {puedeAnular && viajeSeleccionado.estado === 'ASIGNADA' && (
+              <div style={{
+                marginTop: '8px', padding: '14px', borderRadius: '8px',
+                border: '1px solid #fecaca', backgroundColor: '#fef2f2'
+              }}>
+                <h3 style={{ color: ROJO, fontSize: '14px', margin: '0 0 8px 0' }}>Zona de riesgo</h3>
+                <p style={{ fontSize: '13px', color: '#7f1d1d', margin: '0 0 12px 0', lineHeight: '1.5' }}>
+                  Anular este viaje liberará sus <strong>{viajeSeleccionado.cantidad_precintos} precintos</strong> y lo
+                  marcará como ANULADA. Esta acción no se puede revertir.
+                </p>
+                <Boton
+                  variante="danger"
+                  onClick={() => { setMotivoAnulacion(''); setErrorAnulacion(''); setModalAnulacion(true) }}
+                  style={{ width: '100%' }}
+                >
+                  🚫 Anular Viaje
+                </Boton>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ══════════ MODAL DE ANULACIÓN ══════════ */}
+      {modalAnulacion && viajeSeleccionado && (
+        <div
+          style={{
+            position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.6)',
+            display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1100, padding: '20px'
+          }}
+          onClick={() => { if (!anulando) setModalAnulacion(false) }}
+        >
+          <div
+            style={{
+              backgroundColor: 'white', borderRadius: '12px', padding: '26px',
+              width: '100%', maxWidth: '520px', boxShadow: '0 10px 40px rgba(0,0,0,0.25)'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 style={{ margin: '0 0 6px 0', color: ROJO, fontSize: '18px' }}>
+              🚫 Anular viaje {viajeSeleccionado.scop}
+            </h3>
+            <p style={{ margin: '0 0 16px 0', fontSize: '13px', color: GRIS, lineHeight: '1.5' }}>
+              {viajeSeleccionado.planta_nombre} · {viajeSeleccionado.cantidad_precintos} precintos
+              ({viajeSeleccionado.correlativo_del} → {viajeSeleccionado.correlativo_al})
+            </p>
+
+            <div className="form-group">
+              <label className="form-label" style={{ color: ROJO }}>
+                Motivo de anulación <span className="required">*</span>
+              </label>
+              <textarea
+                value={motivoAnulacion}
+                onChange={(e) => { setMotivoAnulacion(e.target.value); setErrorAnulacion('') }}
+                placeholder="Ej. Venta no concretada, cliente canceló el despacho..."
+                maxLength={300}
+                disabled={anulando}
+                style={{
+                  width: '100%', minHeight: '90px', padding: '10px', borderRadius: '8px',
+                  border: '1px solid #d1d5db', fontSize: '14px', boxSizing: 'border-box', resize: 'vertical'
+                }}
+              />
+              <div style={{ fontSize: '12px', color: GRIS, marginTop: '4px', textAlign: 'right' }}>
+                {motivoAnulacion.length}/300
+              </div>
+            </div>
+
+            {errorAnulacion && (
+              <div style={{
+                marginBottom: '12px', padding: '10px 12px', borderRadius: '8px',
+                backgroundColor: '#fef2f2', border: '1px solid #fecaca',
+                color: ROJO, fontSize: '13px', fontWeight: 'bold'
+              }}>
+                ❌ {errorAnulacion}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: '10px', marginTop: '8px' }}>
+              <Boton variante="outline" onClick={() => setModalAnulacion(false)} disabled={anulando} style={{ flex: 1 }}>
+                Cancelar
+              </Boton>
+              <Boton
+                variante="danger"
+                onClick={confirmarAnulacion}
+                disabled={anulando || motivoAnulacion.trim().length < 5}
+                style={{ flex: 2, opacity: (anulando || motivoAnulacion.trim().length < 5) ? 0.6 : 1 }}
+              >
+                {anulando ? '⏳ Anulando...' : 'Confirmar Anulación'}
+              </Boton>
+            </div>
           </div>
         </div>
       )}
