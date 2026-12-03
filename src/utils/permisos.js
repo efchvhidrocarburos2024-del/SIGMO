@@ -44,6 +44,8 @@ export const PERMISOS_PRECINTOS = {
   PRECINTOS: [ROLES.ADMIN_SISTEMA, ROLES.ADMIN_PLANTA, ROLES.ANALISTA_OPERACIONES, ROLES.JEFE_OPERACIONES, ROLES.AUDITOR, ROLES.JEFE_PROYECTO],
   DASHBOARD: [ROLES.ADMIN_SISTEMA, ROLES.AUDITOR, ROLES.ANALISTA_OPERACIONES, ROLES.JEFE_OPERACIONES, ROLES.JEFE_PROYECTO, ROLES.ADMIN_PLANTA],
   REPORTES: [ROLES.ADMIN_SISTEMA, ROLES.AUDITOR, ROLES.ANALISTA_OPERACIONES, ROLES.JEFE_OPERACIONES, ROLES.JEFE_PROYECTO, ROLES.ADMIN_PLANTA],
+  // ✅ NUEVO: Visualizar Registro de Viajes (misma audiencia que REPORTES)
+  VISUALIZAR_VIAJES: [ROLES.ADMIN_SISTEMA, ROLES.AUDITOR, ROLES.ANALISTA_OPERACIONES, ROLES.JEFE_OPERACIONES, ROLES.JEFE_PROYECTO, ROLES.ADMIN_PLANTA],
   CONCILIACION: [ROLES.ADMIN_SISTEMA, ROLES.JEFE_PROYECTO, ROLES.ANALISTA_OPERACIONES, ROLES.JEFE_OPERACIONES],
   PROYECCION: [ROLES.ADMIN_SISTEMA, ROLES.JEFE_PROYECTO, ROLES.JEFE_OPERACIONES, ROLES.ANALISTA_OPERACIONES],
   BITACORA: [ROLES.ADMIN_SISTEMA, ROLES.AUDITOR, ROLES.JEFE_OPERACIONES, ROLES.JEFE_PROYECTO],
@@ -65,6 +67,8 @@ export const CATALOGO_PERMISOS = [
       { key: 'viajes', label: 'Viajes y Excepciones', desc: 'Registro de viajes y gestión de excepciones.' },
       { key: 'precintos', label: 'Listado de Precintos', desc: 'Consulta del inventario de precintos.' },
       { key: 'dashboard', label: 'Dashboard y Reportes', desc: 'Tableros y reportes del módulo.' },
+      // ✅ NUEVO: permiso aditivo para visualizar viajes
+      { key: 'visualizar_viajes', label: 'Visualizar Registro de Viajes', desc: 'Consulta dinámica del historial completo de viajes con filtros.' },
       { key: 'conciliacion', label: 'Conciliación', desc: 'Pantalla de conciliación de precintos.' },
       { key: 'proyeccion', label: 'Proyección de Demanda', desc: 'Pantalla de proyección de demanda.' },
       { key: 'bitacora', label: 'Bitácora', desc: 'Registro de eventos y auditoría operativa.' },
@@ -72,20 +76,20 @@ export const CATALOGO_PERMISOS = [
       { key: 'respaldos', label: 'Panel de Respaldos', desc: 'Respaldos y restauración de datos.', sensible: true },
     ],
   },
-{
-  modulo: 'Control de Stock',
-  icono: '📊',
-  permisos: [
-    { key: 'mod_stock', label: 'Acceso al módulo Stock', desc: 'Abre la tarjeta y el menú de Control de Stock.' },
-    { key: 'consultar_stock', label: 'Consultar y Editar registros', desc: 'Pantalla de consulta, edición y expediente de cuotas/BDC.' },
-    { key: 'registrar_stock', label: 'Registrar Cuota / BDC', desc: 'Crear cuotas por planta/asesor y registros BDC.' },
-    { key: 'editar_stock', label: 'Editar registros existentes', desc: 'Modificar cantidades, fechas y compensaciones.' },
-    { key: 'otorgar_stock', label: 'Otorgar Adicional / Adelanto', desc: 'Aplicar y anular otorgamientos del proveedor.', sensible: true },
-    { key: 'solicitar_stock', label: 'Solicitar / Ceder', desc: 'Solicitar más cuota o ceder parte a otro asesor.' },
-    { key: 'reasignar_stock', label: 'Reasignar Cuota', desc: 'Mover galones entre asesores sin aprobación.', sensible: true },
-    { key: 'anular_stock', label: 'Anular registros', desc: 'Soft-delete de cuotas y BDC con motivo.', sensible: true },
-  ],
-},
+  {
+    modulo: 'Control de Stock',
+    icono: '📊',
+    permisos: [
+      { key: 'mod_stock', label: 'Acceso al módulo Stock', desc: 'Abre la tarjeta y el menú de Control de Stock.' },
+      { key: 'consultar_stock', label: 'Consultar y Editar registros', desc: 'Pantalla de consulta, edición y expediente de cuotas/BDC.' },
+      { key: 'registrar_stock', label: 'Registrar Cuota / BDC', desc: 'Crear cuotas por planta/asesor y registros BDC.' },
+      { key: 'editar_stock', label: 'Editar registros existentes', desc: 'Modificar cantidades, fechas y compensaciones.' },
+      { key: 'otorgar_stock', label: 'Otorgar Adicional / Adelanto', desc: 'Aplicar y anular otorgamientos del proveedor.', sensible: true },
+      { key: 'solicitar_stock', label: 'Solicitar / Ceder', desc: 'Solicitar más cuota o ceder parte a otro asesor.' },
+      { key: 'reasignar_stock', label: 'Reasignar Cuota', desc: 'Mover galones entre asesores sin aprobación.', sensible: true },
+      { key: 'anular_stock', label: 'Anular registros', desc: 'Soft-delete de cuotas y BDC con motivo.', sensible: true },
+    ],
+  },
   {
     modulo: 'Precios, Topes y Cotización',
     icono: '💰',
@@ -118,38 +122,41 @@ const PANTALLAS_ACCESO = {
   precios_menu:       { roles: ACCESO_LOBBY.PRECIOS,     permiso: 'mod_precios' },
   stock_menu:         { roles: ACCESO_LOBBY.STOCK,       permiso: 'mod_stock' },
   'cambiar-password': { roles: [] },
-  lotes:              { roles: PERMISOS_PRECINTOS.LOTES,        permiso: 'lotes' },
-  admin:              { roles: PERMISOS_PRECINTOS.VIAJES,       permiso: 'viajes' },
-  excepciones:        { roles: PERMISOS_PRECINTOS.EXCEPCIONES,  permiso: 'viajes' },
-  precintos:          { roles: PERMISOS_PRECINTOS.PRECINTOS,    permiso: 'precintos' },
-  dashboard:          { roles: PERMISOS_PRECINTOS.DASHBOARD,    permiso: 'dashboard' },
-  reportes:           { roles: PERMISOS_PRECINTOS.REPORTES,     permiso: 'dashboard' },
-  conciliacion:       { roles: PERMISOS_PRECINTOS.CONCILIACION, permiso: 'conciliacion' },
-  proyeccion:         { roles: PERMISOS_PRECINTOS.PROYECCION,   permiso: 'proyeccion' },
-  bitacora:           { roles: PERMISOS_PRECINTOS.BITACORA,     permiso: 'bitacora' },
-  plantas:            { roles: PERMISOS_PRECINTOS.PLANTAS,      permiso: 'plantas' },
-  respaldos:          { roles: PERMISOS_PRECINTOS.RESPALDOS,    permiso: 'respaldos' },
+  lotes:              { roles: PERMISOS_PRECINTOS.LOTES,             permiso: 'lotes' },
+  admin:              { roles: PERMISOS_PRECINTOS.VIAJES,            permiso: 'viajes' },
+  excepciones:        { roles: PERMISOS_PRECINTOS.EXCEPCIONES,       permiso: 'viajes' },
+  precintos:          { roles: PERMISOS_PRECINTOS.PRECINTOS,         permiso: 'precintos' },
+  dashboard:          { roles: PERMISOS_PRECINTOS.DASHBOARD,         permiso: 'dashboard' },
+  reportes:           { roles: PERMISOS_PRECINTOS.REPORTES,          permiso: 'dashboard' },
   visualizar_viajes:  { roles: PERMISOS_PRECINTOS.VISUALIZAR_VIAJES, permiso: 'visualizar_viajes' },
+  conciliacion:       { roles: PERMISOS_PRECINTOS.CONCILIACION,      permiso: 'conciliacion' },
+  proyeccion:         { roles: PERMISOS_PRECINTOS.PROYECCION,        permiso: 'proyeccion' },
+  bitacora:           { roles: PERMISOS_PRECINTOS.BITACORA,          permiso: 'bitacora' },
+  plantas:            { roles: PERMISOS_PRECINTOS.PLANTAS,           permiso: 'plantas' },
+  respaldos:          { roles: PERMISOS_PRECINTOS.RESPALDOS,         permiso: 'respaldos' },
 };
 
 export const PANTALLAS_CON_NAVBAR = [
   'lotes', 'admin', 'excepciones', 'precintos', 'dashboard',
-  'reportes', 'bitacora', 'conciliacion', 'proyeccion',
-   'plantas', 'respaldos','visualizar_viajes',
+  'reportes', 'visualizar_viajes', 'bitacora', 'conciliacion', 'proyeccion',
+  'plantas', 'respaldos',
 ];
 
+// ✅ BLINDAJE DEFENSIVO: una pantalla mal registrada ya no tumbará el módulo
 export const puedeAccederPantalla = (pantalla, rol, permisos = []) => {
   if (!pantalla) return true;
   const config = PANTALLAS_ACCESO[pantalla];
   if (!config) return false;
-  if (config.roles.length === 0) return true;
-  if (config.roles.includes(rol)) return true;
-  if (config.permiso && permisos.includes(config.permiso)) return true;
+  const roles = config.roles || [];        // ← anti-undefined
+  if (roles.length === 0) return true;
+  if (roles.includes(rol)) return true;
+  if (config.permiso && (permisos || []).includes(config.permiso)) return true;
   return false;
 };
 
+// ✅ BLINDAJE DEFENSIVO: protege contra listas de roles faltantes
 export const tienePermiso = (rol, permisos, rolesPermitidos, permisoExtra = '') => {
-  if (rolesPermitidos.includes(rol)) return true;
-  if (permisoExtra && permisos.includes(permisoExtra)) return true;
+  if ((rolesPermitidos || []).includes(rol)) return true;
+  if (permisoExtra && (permisos || []).includes(permisoExtra)) return true;
   return false;
 };
