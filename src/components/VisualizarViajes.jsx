@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { supabase } from '../supabase'
 import toast from 'react-hot-toast'
 import { PageHeader, Card, Input, Select, Boton, Tabla, Badge, Spinner } from './ui'
@@ -7,53 +7,95 @@ const AZUL = '#0033A0'
 const ROJO = '#DC2626'
 const GRIS = '#6B7280'
 
-// ✅ QA #2: formato 24h sin segundos → "03/12/2026, 10:29"
+// Roles que ven TODAS las plantas en esta pantalla (lectura global)
+const ROLES_GLOBALES_VISTA = ['admin_sistema', 'analista_operaciones', 'jefe_operaciones', 'jefe_proyecto', 'auditor']
+
+// ✅ Formato 24h sin segundos → "03/12/2026, 10:29"
 const formatearFecha = (iso) =>
   new Date(iso).toLocaleString('es-PE', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false
+    day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', hour12: false
   })
 
+// ✅ Helper de fecha local → "YYYY-MM-DD" (para inputs type=date)
+const aFechaLocal = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
 export default function VisualizarViajes() {
-  // ═══════════════════════════════════════════════════════════════
-  //  ESTADOS: Datos
-  // ═══════════════════════════════════════════════════════════════
+  // ═══════════ ESTADOS: Datos ═══════════
   const [viajes, setViajes] = useState([])
   const [totalRegistros, setTotalRegistros] = useState(0)
   const [cargando, setCargando] = useState(true)
 
-  // ═══════════════════════════════════════════════════════════════
-  //  ESTADOS: Filtros (en vivo)
-  // ═══════════════════════════════════════════════════════════════
+  // ═══════════ ESTADOS: Perfil y restricción por rol ═══════════
+  const [cargandoPerfil, setCargandoPerfil] = useState(true)
+  const [rolUsuario, setRolUsuario] = useState('')
+  const [plantaBloqueada, setPlantaBloqueada] = useState(null) // { id, nombre } si el usuario es de planta
+
+  // ═══════════ ESTADOS: Filtros (en vivo) ═══════════
   const [plantas, setPlantas] = useState([])
   const [filtroPlanta, setFiltroPlanta] = useState('')
   const [filtroEstado, setFiltroEstado] = useState('TODOS')
   const [filtroTipoVenta, setFiltroTipoVenta] = useState('TODOS')
-  const [filtroSCOP, setFiltroSCOP] = useState('')         // lo que escribe el usuario
-  const [scopAplicado, setScopAplicado] = useState('')     // lo que realmente filtra (debounce)
+  const [filtroUsuario, setFiltroUsuario] = useState('TODOS')
+  const [usuarios, setUsuarios] = useState([])
+  const [filtroSCOP, setFiltroSCOP] = useState('')
+  const [scopAplicado, setScopAplicado] = useState('')
   const [filtroFechaDesde, setFiltroFechaDesde] = useState('')
   const [filtroFechaHasta, setFiltroFechaHasta] = useState('')
+  const [atajoActivo, setAtajoActivo] = useState(null)
   const [mostrarFiltros, setMostrarFiltros] = useState(true)
 
-  // ═══════════════════════════════════════════════════════════════
-  //  ESTADOS: Paginación
-  // ═══════════════════════════════════════════════════════════════
+  // ═══════════ ESTADOS: Autocompletado SCOP ═══════════
+  const [sugerenciasScop, setSugerenciasScop] = useState([])
+  const [mostrarDropdownScop, setMostrarDropdownScop] = useState(false)
+  const [buscandoScop, setBuscandoScop] = useState(false)
+  const dropdownScopRef = useRef(null)
+  const inputScopRef = useRef(null)
+
+  // ═══════════ ESTADOS: Paginación ═══════════
   const [paginaActual, setPaginaActual] = useState(0)
   const [itemsPorPagina] = useState(20)
 
-  // ═══════════════════════════════════════════════════════════════
-  //  ESTADOS: Drawer de detalle
-  // ═══════════════════════════════════════════════════════════════
+  // ═══════════ ESTADOS: Drawer ═══════════
   const [viajeSeleccionado, setViajeSeleccionado] = useState(null)
   const [mostrarDrawer, setMostrarDrawer] = useState(false)
 
   // ═══════════════════════════════════════════════════════════════
-  //  CARGA INICIAL: plantas
+  //  CARGA INICIAL: perfil del usuario (restricción por rol)
   // ═══════════════════════════════════════════════════════════════
+  useEffect(() => {
+    async function cargarPerfil() {
+      try {
+        const { data: { user } } = await supabase.auth.getUser()
+        if (user) {
+          const { data } = await supabase
+            .from('usuarios')
+            .select('id_planta, roles ( codigo ), plantas ( nombre )')
+            .eq('id_usuario', user.id)
+            .single()
+
+          if (data) {
+            const rolUser = data.roles?.codigo?.toLowerCase() || ''
+            setRolUsuario(rolUser)
+
+            // Usuario de planta (no global): se bloquea el selector a su planta
+            if (!ROLES_GLOBALES_VISTA.includes(rolUser) && data.id_planta) {
+              setPlantaBloqueada({ id: data.id_planta, nombre: data.plantas?.nombre || 'Mi planta' })
+              setFiltroPlanta(data.id_planta)
+            }
+          }
+        }
+      } catch (err) {
+        console.error('Error cargando perfil:', err)
+      } finally {
+        setCargandoPerfil(false)
+      }
+    }
+    cargarPerfil()
+  }, [])
+
+  // ═══════════ CARGA INICIAL: plantas ═══════════
   useEffect(() => {
     async function cargarPlantas() {
       const { data } = await supabase.from('plantas').select('id_planta, nombre').order('nombre')
@@ -62,9 +104,88 @@ export default function VisualizarViajes() {
     cargarPlantas()
   }, [])
 
+  // ═══════════ CARGA INICIAL: usuarios que registraron viajes ═══════════
+  useEffect(() => {
+    async function cargarUsuarios() {
+      const { data } = await supabase
+        .from('vista_viajes_completa')
+        .select('usuario_email')
+        .not('usuario_email', 'is', null)
+        .order('usuario_email', { ascending: true })
+        .limit(2000)
+      if (data) setUsuarios([...new Set(data.map(d => d.usuario_email))])
+    }
+    cargarUsuarios()
+  }, [])
+
   // ═══════════════════════════════════════════════════════════════
-  //  DEBOUNCE del SCOP (400 ms)
+  //  AUTOCOMPLETADO SCOP: sugerencias con debounce (≥4 dígitos)
   // ═══════════════════════════════════════════════════════════════
+  useEffect(() => {
+    const valor = filtroSCOP.trim()
+    if (valor.length < 4) {
+      setSugerenciasScop([])
+      setMostrarDropdownScop(false)
+      return
+    }
+
+    const timer = setTimeout(async () => {
+      setBuscandoScop(true)
+      try {
+        const { data, error } = await supabase
+          .from('vista_viajes_completa')
+          .select('scop, planta_nombre, fecha_asignacion, estado')
+          .ilike('scop', `${valor}%`)
+          .order('fecha_asignacion', { ascending: false })
+          .limit(10)
+
+        if (error) throw error
+        const lista = data || []
+        setSugerenciasScop(lista)
+
+        if (lista.length === 1 && lista[0].scop !== valor) {
+          // Coincidencia única → autoselección sin clic
+          setMostrarDropdownScop(false)
+          setFiltroSCOP(lista[0].scop)
+          setScopAplicado(lista[0].scop)
+          setPaginaActual(0)
+        } else {
+          setMostrarDropdownScop(lista.length > 1)
+        }
+      } catch (err) {
+        console.error('Error buscando SCOP:', err)
+        setSugerenciasScop([])
+        setMostrarDropdownScop(false)
+      } finally {
+        setBuscandoScop(false)
+      }
+    }, 300)
+
+    return () => clearTimeout(timer)
+  }, [filtroSCOP])
+
+  // Cerrar dropdown SCOP al hacer clic fuera
+  useEffect(() => {
+    function handleClickOutside(event) {
+      if (
+        dropdownScopRef.current && !dropdownScopRef.current.contains(event.target) &&
+        inputScopRef.current && !inputScopRef.current.contains(event.target)
+      ) {
+        setMostrarDropdownScop(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
+
+  const seleccionarSugerenciaScop = (scop) => {
+    setFiltroSCOP(scop)
+    setScopAplicado(scop)
+    setMostrarDropdownScop(false)
+    setPaginaActual(0)
+  }
+
+  // ═══════════ DEBOUNCE del SCOP escrito a mano (400 ms) ═══════════
   useEffect(() => {
     const timer = setTimeout(() => {
       if (scopAplicado !== filtroSCOP.trim()) {
@@ -79,22 +200,23 @@ export default function VisualizarViajes() {
   //  CARGA DE VIAJES (conteo exacto + página actual)
   // ═══════════════════════════════════════════════════════════════
   useEffect(() => {
+    if (cargandoPerfil) return // espera el perfil para no filtrar mal
+
     async function cargarViajes() {
       setCargando(true)
       try {
-        // 1) Conteo exacto con los mismos filtros (paginación real, sin truncamiento)
         const { data: total, error: errCount } = await supabase.rpc('fn_contar_viajes_filtrados', {
           p_planta_id: filtroPlanta || null,
           p_estado: filtroEstado,
           p_tipo_venta: filtroTipoVenta,
           p_scop: scopAplicado || null,
+          p_usuario_email: filtroUsuario === 'TODOS' ? null : filtroUsuario,
           p_fecha_desde: filtroFechaDesde ? new Date(filtroFechaDesde + 'T00:00:00').toISOString() : null,
           p_fecha_hasta: filtroFechaHasta ? new Date(filtroFechaHasta + 'T23:59:59').toISOString() : null
         })
         if (errCount) throw errCount
         setTotalRegistros(total || 0)
 
-        // 2) Página actual desde la vista
         const from = paginaActual * itemsPorPagina
         const to = from + itemsPorPagina - 1
 
@@ -102,6 +224,7 @@ export default function VisualizarViajes() {
         if (filtroPlanta) query = query.eq('id_planta', filtroPlanta)
         if (filtroEstado !== 'TODOS') query = query.eq('estado', filtroEstado)
         if (filtroTipoVenta !== 'TODOS') query = query.eq('tipo_venta', filtroTipoVenta)
+        if (filtroUsuario !== 'TODOS') query = query.eq('usuario_email', filtroUsuario)
         if (scopAplicado) query = query.ilike('scop', `%${scopAplicado}%`)
         if (filtroFechaDesde) query = query.gte('fecha_asignacion', new Date(filtroFechaDesde + 'T00:00:00').toISOString())
         if (filtroFechaHasta) query = query.lte('fecha_asignacion', new Date(filtroFechaHasta + 'T23:59:59').toISOString())
@@ -122,11 +245,9 @@ export default function VisualizarViajes() {
       }
     }
     cargarViajes()
-  }, [paginaActual, filtroPlanta, filtroEstado, filtroTipoVenta, scopAplicado, filtroFechaDesde, filtroFechaHasta])
+  }, [paginaActual, cargandoPerfil, filtroPlanta, filtroEstado, filtroTipoVenta, filtroUsuario, scopAplicado, filtroFechaDesde, filtroFechaHasta])
 
-  // ═══════════════════════════════════════════════════════════════
-  //  DRAWER: cierre con Escape + bloqueo de scroll del fondo
-  // ═══════════════════════════════════════════════════════════════
+  // ═══════════ DRAWER: Escape + bloqueo de scroll ═══════════
   useEffect(() => {
     if (!mostrarDrawer) return
     const manejarTecla = (e) => { if (e.key === 'Escape') cerrarDetalle() }
@@ -143,13 +264,49 @@ export default function VisualizarViajes() {
   // ═══════════════════════════════════════════════════════════════
   const cambiarFiltro = (setter) => (e) => {
     setter(e.target.value)
-    setPaginaActual(0) // todo cambio de filtro vuelve a la página 1
+    setPaginaActual(0)
+  }
+
+  const cambiarFecha = (setter) => (e) => {
+    setter(e.target.value)
+    setAtajoActivo(null) // edición manual desactiva el chip
+    setPaginaActual(0)
+  }
+
+  // ✅ Atajos rápidos de fecha
+  const aplicarAtajo = (tipo) => {
+    const hoy = new Date()
+    let desde = '', hasta = ''
+
+    if (tipo === 'hoy') {
+      desde = aFechaLocal(hoy); hasta = aFechaLocal(hoy)
+    } else if (tipo === '7d') {
+      const d = new Date(); d.setDate(d.getDate() - 6)
+      desde = aFechaLocal(d); hasta = aFechaLocal(hoy)
+    } else if (tipo === 'mes') {
+      desde = aFechaLocal(new Date(hoy.getFullYear(), hoy.getMonth(), 1)); hasta = aFechaLocal(hoy)
+    } else if (tipo === 'mes_pasado') {
+      desde = aFechaLocal(new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1))
+      hasta = aFechaLocal(new Date(hoy.getFullYear(), hoy.getMonth(), 0))
+    } else if (tipo === 'anio') {
+      desde = aFechaLocal(new Date(hoy.getFullYear(), 0, 1)); hasta = aFechaLocal(hoy)
+    }
+
+    setFiltroFechaDesde(desde)
+    setFiltroFechaHasta(hasta)
+    setAtajoActivo(tipo)
+    setPaginaActual(0)
   }
 
   const limpiarFiltros = () => {
-    setFiltroPlanta(''); setFiltroEstado('TODOS'); setFiltroTipoVenta('TODOS')
+    setFiltroPlanta(plantaBloqueada ? plantaBloqueada.id : '') // la planta bloqueada NO se limpia
+    setFiltroEstado('TODOS')
+    setFiltroTipoVenta('TODOS')
+    setFiltroUsuario('TODOS')
     setFiltroSCOP(''); setScopAplicado('')
+    setSugerenciasScop([]); setMostrarDropdownScop(false)
     setFiltroFechaDesde(''); setFiltroFechaHasta('')
+    setAtajoActivo(null)
     setPaginaActual(0)
   }
 
@@ -161,9 +318,17 @@ export default function VisualizarViajes() {
 
   const productos = Array.isArray(viajeSeleccionado?.productos_json) ? viajeSeleccionado.productos_json : []
 
-  // ═══════════════════════════════════════════════════════════════
-  //  RENDER
-  // ═══════════════════════════════════════════════════════════════
+  const ATAJOS = [
+    { tipo: 'hoy', label: 'Hoy' },
+    { tipo: '7d', label: 'Últimos 7 días' },
+    { tipo: 'mes', label: 'Este mes' },
+    { tipo: 'mes_pasado', label: 'Mes pasado' },
+    { tipo: 'anio', label: 'Este año' },
+  ]
+
+  // ═══════════ RENDER ═══════════
+  if (cargandoPerfil) return <Spinner />
+
   return (
     <div className="page-container" style={{ maxWidth: '1400px' }}>
       <PageHeader titulo="Visualizar Registro de Viajes">
@@ -171,6 +336,17 @@ export default function VisualizarViajes() {
           {mostrarFiltros ? '🔼 Ocultar Filtros' : '🔽 Mostrar Filtros'}
         </Boton>
       </PageHeader>
+
+      {/* ✅ Aviso de restricción por rol */}
+      {plantaBloqueada && (
+        <div style={{
+          marginBottom: '16px', padding: '10px 14px', borderRadius: '8px',
+          backgroundColor: '#eef6ff', border: '1px solid #bae6fd',
+          color: AZUL, fontSize: '13px', fontWeight: 'bold', textAlign: 'center'
+        }}>
+          🔒 Estás viendo únicamente los viajes de tu planta: {plantaBloqueada.nombre}
+        </div>
+      )}
 
       {/* ══════════ PANEL DE FILTROS ══════════ */}
       {mostrarFiltros && (
@@ -180,11 +356,15 @@ export default function VisualizarViajes() {
               label="Planta"
               value={filtroPlanta}
               onChange={cambiarFiltro(setFiltroPlanta)}
+              disabled={!!plantaBloqueada}
               placeholder={null}
-              options={[
-                { value: '', label: 'Todas las plantas' },
-                ...plantas.map(p => ({ value: p.id_planta, label: p.nombre }))
-              ]}
+              options={plantaBloqueada
+                ? [{ value: plantaBloqueada.id, label: plantaBloqueada.nombre }]
+                : [
+                    { value: '', label: 'Todas las plantas' },
+                    ...plantas.map(p => ({ value: p.id_planta, label: p.nombre }))
+                  ]
+              }
             />
             <Select
               label="Estado"
@@ -211,28 +391,124 @@ export default function VisualizarViajes() {
           </div>
 
           <div className="form-row">
-            <Input
-              label="Buscar por SCOP"
-              value={filtroSCOP}
-              onChange={(e) => setFiltroSCOP(e.target.value.replace(/\D/g, ''))}
-              placeholder="Escribe parte del SCOP..."
-              maxLength={11}
+            {/* ✅ SCOP con autocompletado */}
+            <div className="form-group" style={{ position: 'relative' }}>
+              <label className="form-label">Buscar por SCOP</label>
+              <input
+                ref={inputScopRef}
+                type="text"
+                value={filtroSCOP}
+                maxLength={11}
+                onChange={(e) => setFiltroSCOP(e.target.value.replace(/\D/g, ''))}
+                onKeyDown={(e) => { if (e.key === 'Escape') setMostrarDropdownScop(false) }}
+                placeholder="Escribe al menos 4 dígitos..."
+                style={{
+                  width: '100%', padding: '10px', borderRadius: '8px',
+                  border: '1px solid #d1d5db', fontSize: '14px', boxSizing: 'border-box'
+                }}
+              />
+              {buscandoScop && (
+                <div style={{ position: 'absolute', right: '12px', top: '38px', fontSize: '12px', color: GRIS }}>
+                  🔍
+                </div>
+              )}
+
+              {mostrarDropdownScop && sugerenciasScop.length > 0 && (
+                <div
+                  ref={dropdownScopRef}
+                  style={{
+                    position: 'absolute', top: '100%', left: 0, right: 0,
+                    backgroundColor: 'white', border: '1px solid #d1d5db',
+                    borderRadius: '8px', boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
+                    zIndex: 100, maxHeight: '220px', overflowY: 'auto', marginTop: '4px'
+                  }}
+                >
+                  {sugerenciasScop.map((s, idx) => (
+                    <div
+                      key={idx}
+                      onClick={() => seleccionarSugerenciaScop(s.scop)}
+                      style={{
+                        padding: '10px 12px', cursor: 'pointer', fontSize: '13px',
+                        borderBottom: idx < sugerenciasScop.length - 1 ? '1px solid #f3f4f6' : 'none'
+                      }}
+                      onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#f0f9ff' }}
+                      onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'white' }}
+                    >
+                      <div style={{ fontWeight: 'bold', color: AZUL }}>
+                        {s.scop}
+                        <span style={{
+                          marginLeft: '8px', fontSize: '11px', fontWeight: 'normal',
+                          color: s.estado === 'ASIGNADA' ? '#16A34A' : ROJO
+                        }}>
+                          {s.estado}
+                        </span>
+                      </div>
+                      <div style={{ color: GRIS, fontSize: '12px' }}>
+                        {s.planta_nombre || 'Sin planta'} · {formatearFecha(s.fecha_asignacion)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* ✅ Filtro por usuario */}
+            <Select
+              label="Usuario que registró"
+              value={filtroUsuario}
+              onChange={cambiarFiltro(setFiltroUsuario)}
+              placeholder={null}
+              options={[
+                { value: 'TODOS', label: 'Todos los usuarios' },
+                ...usuarios.map(u => ({ value: u, label: u }))
+              ]}
             />
+
             <Input
               label="Fecha Desde"
               type="date"
               value={filtroFechaDesde}
-              onChange={cambiarFiltro(setFiltroFechaDesde)}
+              onChange={cambiarFecha(setFiltroFechaDesde)}
             />
             <Input
               label="Fecha Hasta"
               type="date"
               value={filtroFechaHasta}
-              onChange={cambiarFiltro(setFiltroFechaHasta)}
+              onChange={cambiarFecha(setFiltroFechaHasta)}
             />
             <div className="form-group" style={{ justifyContent: 'flex-end' }}>
               <Boton variante="secondary" onClick={limpiarFiltros}>🗑️ Limpiar</Boton>
             </div>
+          </div>
+
+          {/* ✅ Atajos rápidos de fecha */}
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '4px' }}>
+            {ATAJOS.map(a => (
+              <button
+                key={a.tipo}
+                onClick={() => aplicarAtajo(a.tipo)}
+                style={{
+                  padding: '6px 12px', borderRadius: '16px', fontSize: '12px', fontWeight: 'bold',
+                  cursor: 'pointer', transition: 'all 0.15s',
+                  backgroundColor: atajoActivo === a.tipo ? AZUL : '#f3f4f6',
+                  color: atajoActivo === a.tipo ? 'white' : '#374151',
+                  border: atajoActivo === a.tipo ? `1px solid ${AZUL}` : '1px solid #e5e7eb'
+                }}
+              >
+                {a.label}
+              </button>
+            ))}
+            {atajoActivo && (
+              <button
+                onClick={() => { setFiltroFechaDesde(''); setFiltroFechaHasta(''); setAtajoActivo(null); setPaginaActual(0) }}
+                style={{
+                  padding: '6px 12px', borderRadius: '16px', fontSize: '12px', fontWeight: 'bold',
+                  cursor: 'pointer', backgroundColor: '#fef2f2', color: ROJO, border: '1px solid #fecaca'
+                }}
+              >
+                ✕ Quitar atajo
+              </button>
+            )}
           </div>
 
           {!cargando && (
@@ -240,7 +516,6 @@ export default function VisualizarViajes() {
               marginTop: '12px', padding: '10px', backgroundColor: '#f0f9ff',
               borderRadius: '6px', textAlign: 'center', color: AZUL, fontWeight: 'bold', fontSize: '13px'
             }}>
-              {/* ✅ QA #3: pluralización correcta */}
               📊 {totalRegistros.toLocaleString()} {totalRegistros === 1 ? 'viaje encontrado' : 'viajes encontrados'}
             </div>
           )}
@@ -259,7 +534,6 @@ export default function VisualizarViajes() {
               vacio="No hay viajes con los filtros aplicados."
             >
               {viajes.map((v) => (
-                /* ✅ QA #1: fila completa clickeable abre el drawer */
                 <tr
                   key={v.id_transaccion}
                   onClick={() => abrirDetalle(v)}
@@ -283,10 +557,7 @@ export default function VisualizarViajes() {
                       {v.estado === 'ASIGNADA' ? 'Asignada' : 'Anulada'}
                     </Badge>
                   </td>
-                  {/* ✅ QA #2: fecha 24h */}
-                  <td style={{ whiteSpace: 'nowrap', color: GRIS }}>
-                    {formatearFecha(v.fecha_asignacion)}
-                  </td>
+                  <td style={{ whiteSpace: 'nowrap', color: GRIS }}>{formatearFecha(v.fecha_asignacion)}</td>
                   <td
                     title={v.usuario_email || 'Sistema'}
                     style={{ maxWidth: '150px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
@@ -294,13 +565,7 @@ export default function VisualizarViajes() {
                     {v.usuario_email || 'Sistema'}
                   </td>
                   <td onClick={(e) => e.stopPropagation()}>
-                    {/* ✅ QA #1b: botón compacto solo ícono */}
-                    <Boton
-                      variante="primary"
-                      tamano="sm"
-                      title="Ver detalle"
-                      onClick={() => abrirDetalle(v)}
-                    >
+                    <Boton variante="primary" tamano="sm" title="Ver detalle" onClick={() => abrirDetalle(v)}>
                       👁️
                     </Boton>
                   </td>
