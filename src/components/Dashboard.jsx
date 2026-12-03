@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../supabase'
-import toast from 'react-hot-toast'
 import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 import { PageHeader, Card, Select, Tabla, Spinner, Boton } from './ui'
 
@@ -10,7 +9,6 @@ const VERDE = '#16A34A'
 const ROJO = '#DC2626'
 const AMBAR = '#D97706'
 
-// Roles con visión global en el dashboard (misma lógica que VisualizarViajes)
 const ROLES_GLOBALES_DASH = ['admin_sistema', 'analista_operaciones', 'jefe_operaciones', 'jefe_proyecto', 'auditor']
 
 const COLORES_ESTADO = {
@@ -18,18 +16,15 @@ const COLORES_ESTADO = {
   EN_MAL_ESTADO: '#B45309', ROTO_EN_USO: '#DC2626', BAJA: '#6B7280'
 }
 
-// Configuración de tarjetas de actividad (BLOQUE B)
-// goodUp: true = subir es bueno | false = subir es malo | null = neutro
 const TARJETAS_ACTIVIDAD = [
-  { key: 'viajes_registrados',   label: 'Viajes Registrados',   icono: '🚚', goodUp: true },
-  { key: 'viajes_anulados',      label: 'Viajes Anulados',      icono: '🚫', goodUp: false },
-  { key: 'precintos_asignados',  label: 'Precintos Asignados',  icono: '🔒', goodUp: true },
-  { key: 'precintos_devueltos',  label: 'Precintos Devueltos',  icono: '↩️', goodUp: null },
-  { key: 'precintos_rotos',      label: 'Roturas',              icono: '💥', goodUp: false },
-  { key: 'precintos_degradados', label: 'Degradados / Baja',    icono: '⚠️', goodUp: false },
+  { key: 'viajes_registrados', label: 'Viajes Registrados', icono: '🚚', goodUp: true },
+  { key: 'viajes_anulados', label: 'Viajes Anulados', icono: '🚫', goodUp: false },
+  { key: 'precintos_asignados', label: 'Precintos Asignados', icono: '🔒', goodUp: true },
+  { key: 'precintos_devueltos', label: 'Precintos Devueltos', icono: '↩️', goodUp: null },
+  { key: 'precintos_rotos', label: 'Roturas', icono: '💥', goodUp: false },
+  { key: 'precintos_degradados', label: 'Degradados / Baja', icono: '⚠️', goodUp: false },
 ]
 
-// ✅ Rangos del periodo y del periodo previo (para Δ%)
 const obtenerRangos = (tipo) => {
   const ahora = new Date()
   let inicio = null, fin = null, prevInicio = null, prevFin = null
@@ -52,7 +47,6 @@ const obtenerRangos = (tipo) => {
     prevInicio = new Date(ahora.getFullYear() - 1, 0, 1)
     prevFin = new Date(ahora.getFullYear() - 1, 11, 31, 23, 59, 59)
   }
-  // 'todo' → todos null (sin Δ%)
 
   const iso = (d) => (d ? d.toISOString() : null)
   return { inicio: iso(inicio), fin: iso(fin), prevInicio: iso(prevInicio), prevFin: iso(prevFin) }
@@ -68,16 +62,15 @@ const formatearUSD = (v) =>
   Number(v || 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 export default function Dashboard({ rol = '' }) {
-  // ═══════════ ESTADOS ═══════════
   const [cargandoPerfil, setCargandoPerfil] = useState(true)
   const [plantas, setPlantas] = useState([])
   const [filtroPlanta, setFiltroPlanta] = useState('')
   const [plantaBloqueada, setPlantaBloqueada] = useState(null)
   const [filtroFecha, setFiltroFecha] = useState('todo')
 
-  const [inventario, setInventario] = useState(null)     // BLOQUE A
-  const [actividad, setActividad] = useState(null)       // BLOQUE B (periodo)
-  const [actividadPrev, setActividadPrev] = useState(null) // BLOQUE B (periodo previo)
+  const [inventario, setInventario] = useState(null)
+  const [actividad, setActividad] = useState(null)
+  const [actividadPrev, setActividadPrev] = useState(null)
   const [historial, setHistorial] = useState([])
 
   const [cargandoInv, setCargandoInv] = useState(true)
@@ -85,7 +78,6 @@ export default function Dashboard({ rol = '' }) {
   const [cargandoHist, setCargandoHist] = useState(true)
   const [tick, setTick] = useState(0)
 
-  // ═══════════ PERFIL: restricción por rol ═══════════
   useEffect(() => {
     async function cargarPerfil() {
       try {
@@ -118,7 +110,6 @@ export default function Dashboard({ rol = '' }) {
     cargarPlantas()
   }, [])
 
-  // ═══════════ BLOQUE A: inventario hoy (SIN filtro de fecha) ═══════════
   useEffect(() => {
     if (cargandoPerfil) return
     async function cargarInventario() {
@@ -131,7 +122,6 @@ export default function Dashboard({ rol = '' }) {
         setInventario(data)
       } catch (e) {
         console.error('Error cargando inventario:', e)
-        toast.error('Error al cargar inventario: ' + e.message)
         setInventario(null)
       } finally {
         setCargandoInv(false)
@@ -140,7 +130,6 @@ export default function Dashboard({ rol = '' }) {
     cargarInventario()
   }, [filtroPlanta, tick, cargandoPerfil])
 
-  // ═══════════ BLOQUE B: actividad del periodo + periodo previo ═══════════
   useEffect(() => {
     if (cargandoPerfil) return
     async function cargarActividad() {
@@ -167,7 +156,6 @@ export default function Dashboard({ rol = '' }) {
         }
       } catch (e) {
         console.error('Error cargando actividad:', e)
-        toast.error('Error al cargar actividad: ' + e.message)
         setActividad(null); setActividadPrev(null)
       } finally {
         setCargandoAct(false)
@@ -176,7 +164,6 @@ export default function Dashboard({ rol = '' }) {
     cargarActividad()
   }, [filtroPlanta, filtroFecha, tick, cargandoPerfil])
 
-  // ═══════════ MOVIMIENTOS RECIENTES (periodo + planta) ═══════════
   useEffect(() => {
     if (cargandoPerfil) return
     async function cargarHistorial() {
@@ -206,7 +193,6 @@ export default function Dashboard({ rol = '' }) {
     cargarHistorial()
   }, [filtroPlanta, filtroFecha, tick, cargandoPerfil])
 
-  // ═══════════ HELPERS de render ═══════════
   const conteos = inventario ? {
     DISPONIBLE: inventario.disponible || 0,
     ASIGNADO: inventario.asignado || 0,
@@ -222,7 +208,6 @@ export default function Dashboard({ rol = '' }) {
 
   const datosPlantas = inventario?.por_planta || []
 
-  // Δ% vs periodo previo con semáforo semántico
   const renderDelta = (key, goodUp) => {
     if (!actividadPrev || !actividad) return null
     const cur = actividad[key] || 0
@@ -288,9 +273,6 @@ export default function Dashboard({ rol = '' }) {
         </div>
       )}
 
-      {/* ══════════════════════════════════════════════════════════
-          BLOQUE A — INVENTARIO HOY (foto actual, sin filtro de fecha)
-      ══════════════════════════════════════════════════════════ */}
       <div style={{
         display: 'flex', justifyContent: 'space-between', alignItems: 'baseline',
         marginTop: '8px', marginBottom: '12px'
@@ -324,7 +306,6 @@ export default function Dashboard({ rol = '' }) {
               </div>
             ))}
 
-            {/* ✅ NUEVO: valor financiero del inventario disponible */}
             <div style={{
               backgroundColor: 'var(--white)', padding: '15px', borderRadius: '8px',
               boxShadow: '0 2px 4px rgba(0,0,0,0.1)', borderTop: '4px solid #0B5FA5',
@@ -397,9 +378,6 @@ export default function Dashboard({ rol = '' }) {
         </>
       )}
 
-      {/* ══════════════════════════════════════════════════════════
-          BLOQUE B — ACTIVIDAD DEL PERIODO (película del flujo)
-      ══════════════════════════════════════════════════════════ */}
       <div style={{
         display: 'flex', justifyContent: 'space-between', alignItems: 'baseline',
         marginBottom: '12px'
@@ -437,9 +415,6 @@ export default function Dashboard({ rol = '' }) {
         </div>
       )}
 
-      {/* ══════════════════════════════════════════════════════════
-          MOVIMIENTOS RECIENTES
-      ══════════════════════════════════════════════════════════ */}
       <Card titulo="Últimos Movimientos (Bitácora Inmutable)">
         {cargandoHist ? (
           <Spinner />
