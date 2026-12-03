@@ -23,6 +23,7 @@ export default function MenuPrecintos({ setPantalla, rol, permisos }) {
     { id: 'bitacora',     titulo: 'Revisar Bitácora',     icono: '📜', desc: 'Historial de acciones del sistema.',            roles: PERMISOS_PRECINTOS.BITACORA,     permiso: 'bitacora' },
     { id: 'plantas',      titulo: 'Configurar Plantas',   icono: '🏭', desc: 'Administración de plantas y terminales.',       roles: PERMISOS_PRECINTOS.PLANTAS,      permiso: 'plantas' },
     { id: 'respaldos',    titulo: 'Gestionar Respaldos',  icono: '💾', desc: 'Copias de seguridad del sistema.',              roles: PERMISOS_PRECINTOS.RESPALDOS,    permiso: 'respaldos' },
+    { id: 'visualizar_viajes', titulo: 'Visualizar Viajes',icono: '👁️', desc: 'Consulta detallada de viajes registrados.',    roles: PERMISOS_PRECINTOS.VISUALIZAR_VIAJES, permiso: 'visualizar_viajes' },
   ]
 
   return (

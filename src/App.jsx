@@ -21,6 +21,7 @@ const Excepciones = lazy(() => import('./components/Excepciones'))
 const ListadoPrecintos = lazy(() => import('./components/ListadoPrecintos'))
 const Dashboard = lazy(() => import('./components/Dashboard'))
 const Reportes = lazy(() => import('./components/Reportes'))
+const VisualizarViajes = lazy(() => import('./components/VisualizarViajes'))
 const Bitacora = lazy(() => import('./components/Bitacora'))
 const Conciliacion = lazy(() => import('./components/Conciliacion'))
 const ProyeccionDemanda = lazy(() => import('./components/ProyeccionDemanda'))
@@ -307,6 +308,7 @@ function App() {
                 {pantallaAccesible === 'precintos' && <ListadoPrecintos />}
                 {pantallaAccesible === 'dashboard' && <Dashboard />}
                 {pantallaAccesible === 'reportes' && <Reportes />}
+                {pantallaAccesible === 'visualizar_viajes' && <VisualizarViajes />}
                 {pantallaAccesible === 'bitacora' && <Bitacora />}
                 {pantallaAccesible === 'conciliacion' && <Conciliacion />}
                 {pantallaAccesible === 'proyeccion' && <ProyeccionDemanda />}

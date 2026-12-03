@@ -129,12 +129,13 @@ const PANTALLAS_ACCESO = {
   bitacora:           { roles: PERMISOS_PRECINTOS.BITACORA,     permiso: 'bitacora' },
   plantas:            { roles: PERMISOS_PRECINTOS.PLANTAS,      permiso: 'plantas' },
   respaldos:          { roles: PERMISOS_PRECINTOS.RESPALDOS,    permiso: 'respaldos' },
+  visualizar_viajes:  { roles: PERMISOS_PRECINTOS.VISUALIZAR_VIAJES, permiso: 'visualizar_viajes' },
 };
 
 export const PANTALLAS_CON_NAVBAR = [
   'lotes', 'admin', 'excepciones', 'precintos', 'dashboard',
   'reportes', 'bitacora', 'conciliacion', 'proyeccion',
-   'plantas', 'respaldos',
+   'plantas', 'respaldos','visualizar_viajes',
 ];
 
 export const puedeAccederPantalla = (pantalla, rol, permisos = []) => {
