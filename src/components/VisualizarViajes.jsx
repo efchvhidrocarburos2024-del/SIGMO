@@ -7,32 +7,53 @@ const AZUL = '#0033A0'
 const ROJO = '#DC2626'
 const GRIS = '#6B7280'
 
+// ✅ QA #2: formato 24h sin segundos → "03/12/2026, 10:29"
+const formatearFecha = (iso) =>
+  new Date(iso).toLocaleString('es-PE', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  })
+
 export default function VisualizarViajes() {
-  // ═══════════ ESTADOS: Datos ═══════════
+  // ═══════════════════════════════════════════════════════════════
+  //  ESTADOS: Datos
+  // ═══════════════════════════════════════════════════════════════
   const [viajes, setViajes] = useState([])
   const [totalRegistros, setTotalRegistros] = useState(0)
   const [cargando, setCargando] = useState(true)
 
-  // ═══════════ ESTADOS: Filtros (en vivo) ═══════════
+  // ═══════════════════════════════════════════════════════════════
+  //  ESTADOS: Filtros (en vivo)
+  // ═══════════════════════════════════════════════════════════════
   const [plantas, setPlantas] = useState([])
   const [filtroPlanta, setFiltroPlanta] = useState('')
   const [filtroEstado, setFiltroEstado] = useState('TODOS')
   const [filtroTipoVenta, setFiltroTipoVenta] = useState('TODOS')
-  const [filtroSCOP, setFiltroSCOP] = useState('')          // lo que escribe el usuario
-  const [scopAplicado, setScopAplicado] = useState('')      // lo que realmente filtra (debounce)
+  const [filtroSCOP, setFiltroSCOP] = useState('')         // lo que escribe el usuario
+  const [scopAplicado, setScopAplicado] = useState('')     // lo que realmente filtra (debounce)
   const [filtroFechaDesde, setFiltroFechaDesde] = useState('')
   const [filtroFechaHasta, setFiltroFechaHasta] = useState('')
   const [mostrarFiltros, setMostrarFiltros] = useState(true)
 
-  // ═══════════ ESTADOS: Paginación ═══════════
+  // ═══════════════════════════════════════════════════════════════
+  //  ESTADOS: Paginación
+  // ═══════════════════════════════════════════════════════════════
   const [paginaActual, setPaginaActual] = useState(0)
   const [itemsPorPagina] = useState(20)
 
-  // ═══════════ ESTADOS: Drawer de detalle ═══════════
+  // ═══════════════════════════════════════════════════════════════
+  //  ESTADOS: Drawer de detalle
+  // ═══════════════════════════════════════════════════════════════
   const [viajeSeleccionado, setViajeSeleccionado] = useState(null)
   const [mostrarDrawer, setMostrarDrawer] = useState(false)
 
-  // ═══════════ CARGA INICIAL: plantas ═══════════
+  // ═══════════════════════════════════════════════════════════════
+  //  CARGA INICIAL: plantas
+  // ═══════════════════════════════════════════════════════════════
   useEffect(() => {
     async function cargarPlantas() {
       const { data } = await supabase.from('plantas').select('id_planta, nombre').order('nombre')
@@ -41,7 +62,9 @@ export default function VisualizarViajes() {
     cargarPlantas()
   }, [])
 
-  // ═══════════ DEBOUNCE del SCOP (400 ms) ═══════════
+  // ═══════════════════════════════════════════════════════════════
+  //  DEBOUNCE del SCOP (400 ms)
+  // ═══════════════════════════════════════════════════════════════
   useEffect(() => {
     const timer = setTimeout(() => {
       if (scopAplicado !== filtroSCOP.trim()) {
@@ -50,9 +73,11 @@ export default function VisualizarViajes() {
       }
     }, 400)
     return () => clearTimeout(timer)
-  }, [filtroSCOP])
+  }, [filtroSCOP, scopAplicado])
 
-  // ═══════════ CARGA DE VIAJES (conteo + página actual) ═══════════
+  // ═══════════════════════════════════════════════════════════════
+  //  CARGA DE VIAJES (conteo exacto + página actual)
+  // ═══════════════════════════════════════════════════════════════
   useEffect(() => {
     async function cargarViajes() {
       setCargando(true)
@@ -99,7 +124,9 @@ export default function VisualizarViajes() {
     cargarViajes()
   }, [paginaActual, filtroPlanta, filtroEstado, filtroTipoVenta, scopAplicado, filtroFechaDesde, filtroFechaHasta])
 
-  // ═══════════ DRAWER: cierre con Escape + bloqueo de scroll ═══════════
+  // ═══════════════════════════════════════════════════════════════
+  //  DRAWER: cierre con Escape + bloqueo de scroll del fondo
+  // ═══════════════════════════════════════════════════════════════
   useEffect(() => {
     if (!mostrarDrawer) return
     const manejarTecla = (e) => { if (e.key === 'Escape') cerrarDetalle() }
@@ -111,10 +138,12 @@ export default function VisualizarViajes() {
     }
   }, [mostrarDrawer])
 
-  // ═══════════ HELPERS de filtros y paginación ═══════════
+  // ═══════════════════════════════════════════════════════════════
+  //  HELPERS
+  // ═══════════════════════════════════════════════════════════════
   const cambiarFiltro = (setter) => (e) => {
     setter(e.target.value)
-    setPaginaActual(0)   // todo cambio de filtro vuelve a la página 1
+    setPaginaActual(0) // todo cambio de filtro vuelve a la página 1
   }
 
   const limpiarFiltros = () => {
@@ -132,7 +161,9 @@ export default function VisualizarViajes() {
 
   const productos = Array.isArray(viajeSeleccionado?.productos_json) ? viajeSeleccionado.productos_json : []
 
-  // ═══════════ RENDER ═══════════
+  // ═══════════════════════════════════════════════════════════════
+  //  RENDER
+  // ═══════════════════════════════════════════════════════════════
   return (
     <div className="page-container" style={{ maxWidth: '1400px' }}>
       <PageHeader titulo="Visualizar Registro de Viajes">
@@ -209,7 +240,8 @@ export default function VisualizarViajes() {
               marginTop: '12px', padding: '10px', backgroundColor: '#f0f9ff',
               borderRadius: '6px', textAlign: 'center', color: AZUL, fontWeight: 'bold', fontSize: '13px'
             }}>
-              📊 {totalRegistros.toLocaleString()} viaje(s) encontrado(s)
+              {/* ✅ QA #3: pluralización correcta */}
+              📊 {totalRegistros.toLocaleString()} {totalRegistros === 1 ? 'viaje encontrado' : 'viajes encontrados'}
             </div>
           )}
         </Card>
@@ -227,7 +259,14 @@ export default function VisualizarViajes() {
               vacio="No hay viajes con los filtros aplicados."
             >
               {viajes.map((v) => (
-                <tr key={v.id_transaccion}>
+                /* ✅ QA #1: fila completa clickeable abre el drawer */
+                <tr
+                  key={v.id_transaccion}
+                  onClick={() => abrirDetalle(v)}
+                  onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#f0f9ff' }}
+                  onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = '' }}
+                  style={{ cursor: 'pointer' }}
+                >
                   <td style={{ fontWeight: 'bold', color: AZUL, whiteSpace: 'nowrap' }}>
                     {v.correlativo_del || '-'} → {v.correlativo_al || '-'}
                   </td>
@@ -244,15 +283,25 @@ export default function VisualizarViajes() {
                       {v.estado === 'ASIGNADA' ? 'Asignada' : 'Anulada'}
                     </Badge>
                   </td>
+                  {/* ✅ QA #2: fecha 24h */}
                   <td style={{ whiteSpace: 'nowrap', color: GRIS }}>
-                    {new Date(v.fecha_asignacion).toLocaleString('es-PE')}
+                    {formatearFecha(v.fecha_asignacion)}
                   </td>
-                  <td title={v.usuario_email || ''} style={{ maxWidth: '150px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <td
+                    title={v.usuario_email || 'Sistema'}
+                    style={{ maxWidth: '150px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                  >
                     {v.usuario_email || 'Sistema'}
                   </td>
-                  <td>
-                    <Boton variante="primary" tamano="sm" onClick={() => abrirDetalle(v)}>
-                      👁️ Detalle
+                  <td onClick={(e) => e.stopPropagation()}>
+                    {/* ✅ QA #1b: botón compacto solo ícono */}
+                    <Boton
+                      variante="primary"
+                      tamano="sm"
+                      title="Ver detalle"
+                      onClick={() => abrirDetalle(v)}
+                    >
+                      👁️
                     </Boton>
                   </td>
                 </tr>
@@ -299,7 +348,12 @@ export default function VisualizarViajes() {
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
               <h2 style={{ margin: 0, color: AZUL, fontSize: '20px' }}>Detalle del Viaje</h2>
-              <button onClick={cerrarDetalle} style={{ background: 'none', border: 'none', fontSize: '24px', cursor: 'pointer', color: GRIS, padding: '0 8px' }}>✕</button>
+              <button
+                onClick={cerrarDetalle}
+                style={{ background: 'none', border: 'none', fontSize: '24px', cursor: 'pointer', color: GRIS, padding: '0 8px' }}
+              >
+                ✕
+              </button>
             </div>
 
             <div style={{
@@ -319,7 +373,7 @@ export default function VisualizarViajes() {
               <div><div style={{ fontSize: '12px', color: GRIS }}>Tipo de Venta</div><div style={{ fontWeight: 'bold' }}>{viajeSeleccionado.tipo_venta === 'TERCEROS' ? 'Terceros' : 'Mayorista'}</div></div>
               <div><div style={{ fontSize: '12px', color: GRIS }}>Planta</div><div style={{ fontWeight: 'bold' }}>{viajeSeleccionado.planta_nombre || 'Sin Planta'}</div></div>
               <div><div style={{ fontSize: '12px', color: GRIS }}>Usuario</div><div style={{ fontWeight: 'bold' }}>{viajeSeleccionado.usuario_email || 'Sistema'}</div></div>
-              <div><div style={{ fontSize: '12px', color: GRIS }}>Fecha de Registro</div><div style={{ fontWeight: 'bold' }}>{new Date(viajeSeleccionado.fecha_asignacion).toLocaleString('es-PE')}</div></div>
+              <div><div style={{ fontSize: '12px', color: GRIS }}>Fecha de Registro</div><div style={{ fontWeight: 'bold' }}>{formatearFecha(viajeSeleccionado.fecha_asignacion)}</div></div>
               <div><div style={{ fontSize: '12px', color: GRIS }}>Cantidad de Precintos</div><div style={{ fontWeight: 'bold' }}>{viajeSeleccionado.cantidad_precintos}</div></div>
               <div style={{ gridColumn: '1 / -1' }}>
                 <div style={{ fontSize: '12px', color: GRIS }}>Rango de Correlativos</div>
