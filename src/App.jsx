@@ -306,7 +306,7 @@ function App() {
                 {pantallaAccesible === 'admin' && <RegistroViajes />}
                 {pantallaAccesible === 'excepciones' && <Excepciones />}
                 {pantallaAccesible === 'precintos' && <ListadoPrecintos />}
-                {pantallaAccesible === 'dashboard' && <Dashboard />}
+                {pantallaAccesible === 'dashboard' && <Dashboard rol={rol} />}
                 {pantallaAccesible === 'reportes' && <Reportes />}
                 {pantallaAccesible === 'visualizar_viajes' && <VisualizarViajes />}
                 {pantallaAccesible === 'bitacora' && <Bitacora />}
