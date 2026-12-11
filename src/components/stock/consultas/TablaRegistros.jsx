@@ -14,11 +14,10 @@ const valorDe = (col, fila) => {
 }
 
 // ══════════════════════════════════════════════════════════════
-// ESTILOS OPTIMIZADOS (Estrategia A+)
-// - thS2 / tdS2: padding reducido para compactar la tabla
-// - thSticky / tdSticky: primera columna fija al hacer scroll
-// - theadSticky: cabecera fija al hacer scroll vertical
+// ESTILOS OPTIMIZADOS (Estrategia A+ con fix de ghosting)
 // ══════════════════════════════════════════════════════════════
+
+// Header sticky (cabecera fija al scroll vertical)
 const thS2 = {
   ...thS,
   padding: '10px 10px',
@@ -28,15 +27,18 @@ const thS2 = {
   top: 0,
   zIndex: 3,
   backgroundColor: '#0033A0',
-  color: 'white',   // ✅ AGREGAR: texto blanco sobre fondo azul
+  color: 'white',
 }
 
+// Celda normal (NO sticky) - ✅ FIX: bg blanco sólido
 const tdS2 = {
   ...tdS,
   padding: '8px 10px',
   fontSize: '12px',
+  backgroundColor: 'white',  // ← CRÍTICO: evita el ghosting
 }
 
+// Header de la primera columna (PERÍODO) - sticky izquierda
 const thSticky = {
   ...thS2,
   left: 0,
@@ -45,16 +47,37 @@ const thSticky = {
   minWidth: '150px',
 }
 
+// Celda de la primera columna (PERÍODO) - sticky izquierda
 const tdSticky = {
   ...tdS2,
   position: 'sticky',
   left: 0,
   zIndex: 2,
-  backgroundColor: '#f0f7ff',
+  backgroundColor: '#f0f7ff',  // ← Fondo sólido para PERÍODO
   boxShadow: '3px 0 6px rgba(0,0,0,0.08)',
   fontWeight: 700,
   color: '#0033A0',
   minWidth: '150px',
+}
+
+// Header de la última columna (ACCIONES) - sticky derecha
+const thStickyRight = {
+  ...thS2,
+  right: 0,
+  zIndex: 4,
+  boxShadow: '-3px 0 6px rgba(0,0,0,0.12)',
+  minWidth: '170px',
+}
+
+// Celda de la última columna (ACCIONES) - sticky derecha
+const tdStickyRight = {
+  ...tdS2,
+  position: 'sticky',
+  right: 0,
+  zIndex: 2,
+  backgroundColor: 'white',  // ← Fondo sólido para ACCIONES
+  boxShadow: '-3px 0 6px rgba(0,0,0,0.08)',
+  minWidth: '170px',
 }
 
 export default function TablaRegistros({
@@ -63,7 +86,7 @@ export default function TablaRegistros({
   cargando,
   vacioTexto,
   renderAcciones,
-  classNameFila,   // ✅ FIX: prop que ya se pasaba pero no se recibía
+  classNameFila,
 }) {
   const [orden, setOrden] = useState({ key: null, dir: 1 })
   const [pagina, setPagina] = useState(0)
@@ -105,7 +128,7 @@ export default function TablaRegistros({
 
   return (
     <div>
-      {/* ══ SCROLL SUAVE + ALTURA MÁXIMA CON CABECERA FIJA ══ */}
+      {/* ══ CONTENEDOR CON SCROLL SUAVE ══ */}
       <div
         style={{
           overflowX: 'auto',
@@ -114,18 +137,20 @@ export default function TablaRegistros({
           border: '1px solid #e5e7eb',
           borderRadius: '10px',
           scrollBehavior: 'smooth',
-          // Scrollbar sutil y estilizada
           scrollbarWidth: 'thin',
           scrollbarColor: '#cbd5e1 #f1f5f9',
+          // ✅ FIX: forzar composición GPU para evitar ghosting
+          WebkitOverflowScrolling: 'touch',
+          transform: 'translateZ(0)',
         }}
       >
         <table
           style={{
             width: '100%',
-            borderCollapse: 'separate', // ← necesario para sticky
+            borderCollapse: 'separate',
             borderSpacing: 0,
-            backgroundColor: 'white',
-            minWidth: '1150px', // ancho mínimo: 1150px vs 1400px anterior
+            backgroundColor: 'white',  // ← CRÍTICO: fondo blanco de toda la tabla
+            minWidth: '1150px',
           }}
         >
           <thead>
@@ -143,43 +168,37 @@ export default function TablaRegistros({
                   {c.tipo ? (orden.key === c.key ? (orden.dir === 1 ? ' ▲' : ' ▼') : ' ⇅') : ''}
                 </th>
               ))}
-              {/* Columna ACCIONES: también sticky a la derecha para que
-                  los botones siempre estén accesibles sin scrollear */}
-              <th
-                style={{
-                  ...thS2,
-                  textAlign: 'center',
-                  width: '170px',
-                  minWidth: '170px',
-                  position: 'sticky',
-                  right: 0,
-                  zIndex: 4,
-                  boxShadow: '-3px 0 6px rgba(0,0,0,0.12)',
-                }}
-              >
-                ACCIONES
-              </th>
+              <th style={thStickyRight}>ACCIONES</th>
             </tr>
           </thead>
           <tbody>
             {visibles.map((f, idx) => {
               const claseExtra = typeof classNameFila === 'function' ? classNameFila(f) : ''
+              const bgFila = idx % 2 === 1 ? '#fafbfc' : 'white'
               return (
                 <tr
                   key={f.id ?? idx}
                   className={claseExtra}
                   style={{ borderBottom: '1px solid #f1f5f9' }}
                 >
-                  {columnas.map((c, i) => (
+                  {/* Primera columna: PERÍODO (sticky izquierda) */}
+                  <td style={{ ...tdSticky, backgroundColor: bgFila === 'white' ? '#f0f7ff' : '#e8f1ff' }}>
+                    {typeof columnas[0].render === 'function'
+                      ? columnas[0].render(f)
+                      : columnas[0].valor
+                        ? valorDe(columnas[0], f)
+                        : f[columnas[0].key]}
+                  </td>
+
+                  {/* Columnas intermedias (NO sticky) */}
+                  {columnas.slice(1).map((c) => (
                     <td
                       key={c.key}
                       style={{
-                        ...(i === 0 ? tdSticky : tdS2),
+                        ...tdS2,
+                        backgroundColor: bgFila,  // ← CRÍTICO: fondo sólido
                         textAlign: c.align || 'left',
                         fontWeight: c.bold ? 700 : 400,
-                        // Fila par con fondo alterno muy sutil
-                        backgroundColor:
-                          i === 0 ? undefined : idx % 2 === 1 ? '#fafbfc' : 'white',
                       }}
                     >
                       {typeof c.render === 'function'
@@ -189,28 +208,10 @@ export default function TablaRegistros({
                           : f[c.key]}
                     </td>
                   ))}
-                  {/* ACCIONES sticky a la derecha */}
-                  <td
-                    style={{
-                      ...tdS2,
-                      textAlign: 'center',
-                      width: '170px',
-                      minWidth: '170px',
-                      position: 'sticky',
-                      right: 0,
-                      zIndex: 2,
-                      backgroundColor: idx % 2 === 1 ? '#fafbfc' : 'white',
-                      boxShadow: '-3px 0 6px rgba(0,0,0,0.08)',
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        gap: '4px',
-                        justifyContent: 'center',
-                        alignItems: 'center',
-                      }}
-                    >
+
+                  {/* Última columna: ACCIONES (sticky derecha) */}
+                  <td style={{ ...tdStickyRight, backgroundColor: bgFila }}>
+                    <div style={{ display: 'flex', gap: '4px', justifyContent: 'center', alignItems: 'center' }}>
                       {typeof renderAcciones === 'function' ? renderAcciones(f) : null}
                     </div>
                   </td>
