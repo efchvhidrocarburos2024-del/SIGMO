@@ -1,3 +1,4 @@
+// src/components/stock/ConsultaRegistros.jsx
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase } from '../../supabase'
 import toast from 'react-hot-toast'
@@ -29,11 +30,22 @@ const RT_STATUS = {
   ERROR: 'error',
 }
 
+// ✅ OPTIMIZADO: botones de acción más compactos (26x24px en lugar de 32x30px)
 const btnAccion = (color) => ({
-  border: `1px solid ${color}`, background: 'white', color, borderRadius: '6px',
-  width: '32px', height: '30px', padding: 0,
-  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-  fontSize: '13px', fontWeight: 700, cursor: 'pointer', flex: '0 0 auto',
+  border: `1px solid ${color}`,
+  background: 'white',
+  color,
+  borderRadius: '5px',
+  width: '26px',
+  height: '24px',
+  padding: 0,
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  fontSize: '11px',
+  fontWeight: 700,
+  cursor: 'pointer',
+  flex: '0 0 auto',
 })
 
 export default function ConsultaRegistros({ onVolver, rol, permisos }) {
@@ -55,7 +67,6 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
   const [rtStatus, setRtStatus] = useState(RT_STATUS.CONNECTING)
   const canalesRef = useRef([])
 
-  // 🆕 NUEVO: Estado para rastregar registros recién llegados
   const [registrosNuevos, setRegistrosNuevos] = useState(new Set())
   const timersRef = useRef(new Map())
 
@@ -64,13 +75,15 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
   const puedeAnular = puedeStock(permisos, rol, 'anular_stock', ROLES_ANULA_STOCK)
 
   useEffect(() => {
-    (async () => {
+    ;(async () => {
       const [p, pr, g] = await Promise.all([
         supabase.from('plantas').select('id_planta, nombre').eq('activo', true).order('nombre'),
         supabase.from('proveedores').select('id, nombre').eq('activo', true).order('nombre'),
         supabase.from('grupos_productos').select('id, nombre').eq('activo', true).order('codigo'),
       ])
-      setPlantas(p.data || []); setProveedores(pr.data || []); setGrupos(g.data || [])
+      setPlantas(p.data || [])
+      setProveedores(pr.data || [])
+      setGrupos(g.data || [])
       const c = {}
       for (const t of TABS) {
         const { count } = await supabase.from(t.vista).select('id', { count: 'exact', head: true })
@@ -98,14 +111,12 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
 
   useEffect(() => { cargar() }, [cargar])
 
-  // 🆕 NUEVO: Función para marcar un registro como "nuevo" temporalmente
   const marcarComoNuevo = useCallback((id) => {
     if (!id) return
-    setRegistrosNuevos(prev => new Set([...prev, id]))
-    // Limpiar el highlight después de 3 segundos
+    setRegistrosNuevos((prev) => new Set([...prev, id]))
     if (timersRef.current.has(id)) clearTimeout(timersRef.current.get(id))
     const timer = setTimeout(() => {
-      setRegistrosNuevos(prev => {
+      setRegistrosNuevos((prev) => {
         const next = new Set(prev)
         next.delete(id)
         return next
@@ -115,10 +126,9 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
     timersRef.current.set(id, timer)
   }, [])
 
-  // 🆕 NUEVO: Cleanup de timers al desmontar
   useEffect(() => {
     return () => {
-      timersRef.current.forEach(timer => clearTimeout(timer))
+      timersRef.current.forEach((timer) => clearTimeout(timer))
     }
   }, [])
 
@@ -128,19 +138,11 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
 
     const canalCuotas = supabase
       .channel('cuotas-live')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'cuotas' },
-        (payload) => {
-          console.log('🔄 Cambio en cuotas:', payload.eventType, payload.new?.id)
-          setRtStatus(RT_STATUS.LIVE)
-          // 🆕 NUEVO: Si es INSERT, marcar el registro como nuevo
-          if (payload.eventType === 'INSERT' && payload.new?.id) {
-            marcarComoNuevo(payload.new.id)
-          }
-          cargar()
-        }
-      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'cuotas' }, (payload) => {
+        setRtStatus(RT_STATUS.LIVE)
+        if (payload.eventType === 'INSERT' && payload.new?.id) marcarComoNuevo(payload.new.id)
+        cargar()
+      })
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') setRtStatus(RT_STATUS.LIVE)
         else if (status === 'CHANNEL_ERROR') setRtStatus(RT_STATUS.ERROR)
@@ -150,18 +152,11 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
 
     const canalBdc = supabase
       .channel('bdc-live')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'bdc' },
-        (payload) => {
-          console.log('🔄 Cambio en bdc:', payload.eventType, payload.new?.id)
-          setRtStatus(RT_STATUS.LIVE)
-          if (payload.eventType === 'INSERT' && payload.new?.id) {
-            marcarComoNuevo(payload.new.id)
-          }
-          cargar()
-        }
-      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'bdc' }, (payload) => {
+        setRtStatus(RT_STATUS.LIVE)
+        if (payload.eventType === 'INSERT' && payload.new?.id) marcarComoNuevo(payload.new.id)
+        cargar()
+      })
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') setRtStatus(RT_STATUS.LIVE)
         else if (status === 'CHANNEL_ERROR') setRtStatus(RT_STATUS.ERROR)
@@ -176,7 +171,11 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
 
   const refrescar = () => {
     cargar()
-    setModalEditar(null); setModalEditarBdc(null); setModalOtorgar(null); setModalAnular(null); setExpediente(null)
+    setModalEditar(null)
+    setModalEditarBdc(null)
+    setModalOtorgar(null)
+    setModalAnular(null)
+    setExpediente(null)
   }
 
   const acciones = (f) => {
@@ -184,20 +183,21 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
     const esNuevo = registrosNuevos.has(f.id)
     return (
       <>
-        {/* 🆕 NUEVO: Badge "NUEVO" si el registro acaba de llegar */}
         {esNuevo && (
-          <span style={{
-            display: 'inline-block',
-            padding: '2px 6px',
-            borderRadius: '999px',
-            backgroundColor: '#0033A0',
-            color: 'white',
-            fontSize: '9px',
-            fontWeight: 800,
-            marginRight: '4px',
-            animation: 'fadeBadge 3s ease-out forwards',
-          }}>
-            🟢 NUEVO
+          <span
+            style={{
+              display: 'inline-block',
+              padding: '1px 5px',
+              borderRadius: '999px',
+              backgroundColor: '#0033A0',
+              color: 'white',
+              fontSize: '8px',
+              fontWeight: 800,
+              marginRight: '3px',
+              animation: 'fadeBadge 3s ease-out forwards',
+            }}
+          >
+            🟢
           </span>
         )}
         <button title="Expediente" style={btnAccion('#0033A0')} onClick={() => setExpediente({ fila: f, esBdc: tab === 'bdc' })}>👁</button>
@@ -217,36 +217,100 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
     )
   }
 
+  // ══════════════════════════════════════════════════════════════
+  // ✅ COLUMNAS OPTIMIZADAS (Estrategia A+)
+  // - Labels cortos: PROV., PROD., DISP.
+  // - REASIG + ADIC + ADEL agrupados en una sola columna "AJUSTES"
+  // - PERÍODO en formato compacto de 2 líneas
+  // ══════════════════════════════════════════════════════════════
   const columnas = tab !== 'bdc' ? [
-    { key: 'periodo', label: 'PERÍODO', tipo: 'fecha', valor: (f) => f.fecha_inicio, render: (f) => `${fmtFecha(f.fecha_inicio)} → ${fmtFecha(f.fecha_fin)}` },
+    {
+      key: 'periodo',
+      label: 'PERÍODO',
+      tipo: 'fecha',
+      valor: (f) => f.fecha_inicio,
+      render: (f) => (
+        <div style={{ lineHeight: '1.4', fontSize: '11px' }}>
+          <div>{fmtFecha(f.fecha_inicio)}</div>
+          <div style={{ color: '#6b7280' }}>→ {fmtFecha(f.fecha_fin)}</div>
+        </div>
+      ),
+    },
     { key: 'planta_nombre', label: 'PLANTA', tipo: 'text' },
     ...(tab === 'asesor' ? [{ key: 'asesor_nombre', label: 'ASESOR', tipo: 'text', bold: true }] : []),
     { key: 'proveedor_nombre', label: 'PROVEEDOR', tipo: 'text' },
     { key: 'producto_nombre', label: 'PRODUCTO', tipo: 'text' },
     { key: 'tipo_cuota', label: 'TIPO', tipo: 'text' },
     { key: 'cantidad', label: 'BASE', tipo: 'num', align: 'right', valor: (f) => fmtGLS(f.cantidad) },
-    { key: 'cantidad_reasignada', label: 'REASIG.', tipo: 'num', align: 'right', valor: (f) => fmtGLS(f.cantidad_reasignada) },
     {
-      key: 'cantidad_adicional', label: 'ADIC.', tipo: 'num', align: 'right',
-      render: (f) => Number(f.cantidad_adicional) > 0
-        ? <span style={{ background: '#FEF3C7', color: '#92400E', padding: '2px 8px', borderRadius: '999px', fontWeight: 800, fontSize: '11px' }}>{fmtGLS(f.cantidad_adicional)}</span>
-        : '—',
-      valor: (f) => f.cantidad_adicional,
+      key: 'ajustes',
+      label: 'AJUSTES',
+      tipo: 'num',
+      align: 'left',
+      valor: (f) =>
+        Number(f.cantidad_reasignada || 0) +
+        Number(f.cantidad_adicional || 0) +
+        Number(f.cantidad_adelanto || 0),
+      render: (f) => (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '11px', lineHeight: '1.3' }}>
+          <span style={{ color: '#6b7280' }}>
+            Reasig: <strong>{fmtGLS(f.cantidad_reasignada)}</strong>
+          </span>
+          {Number(f.cantidad_adicional) > 0 ? (
+            <span style={{ background: '#FEF3C7', color: '#92400E', padding: '1px 6px', borderRadius: '4px', fontWeight: 800, alignSelf: 'flex-start' }}>
+              +Adic {fmtGLS(f.cantidad_adicional)}
+            </span>
+          ) : (
+            <span style={{ background: '#F3F4F6', color: '#9ca3af', padding: '1px 6px', borderRadius: '4px', fontWeight: 700, alignSelf: 'flex-start' }}>
+              +Adic 0
+            </span>
+          )}
+          {Number(f.cantidad_adelanto) > 0 ? (
+            <span style={{ background: '#CFFAFE', color: '#155E75', padding: '1px 6px', borderRadius: '4px', fontWeight: 800, alignSelf: 'flex-start' }}>
+              +Adel {fmtGLS(f.cantidad_adelanto)}
+            </span>
+          ) : (
+            <span style={{ background: '#F3F4F6', color: '#9ca3af', padding: '1px 6px', borderRadius: '4px', fontWeight: 700, alignSelf: 'flex-start' }}>
+              +Adel 0
+            </span>
+          )}
+        </div>
+      ),
     },
     {
-      key: 'cantidad_adelanto', label: 'ADEL.', tipo: 'num', align: 'right',
-      render: (f) => Number(f.cantidad_adelanto) > 0
-        ? <span style={{ background: '#CFFAFE', color: '#155E75', padding: '2px 8px', borderRadius: '999px', fontWeight: 800, fontSize: '11px' }}>{fmtGLS(f.cantidad_adelanto)}</span>
-        : '—',
-      valor: (f) => f.cantidad_adelanto,
+      key: 'disponible',
+      label: 'DISP.',
+      tipo: 'num',
+      align: 'right',
+      render: (f) => <strong style={{ color: '#0033A0' }}>{fmtGLS(calcularDisponible(f))}</strong>,
+      valor: (f) => calcularDisponible(f),
     },
-    { key: 'disponible', label: 'DISPONIBLE', tipo: 'num', align: 'right', render: (f) => <strong style={{ color: '#0033A0' }}>{fmtGLS(calcularDisponible(f))}</strong>, valor: (f) => calcularDisponible(f) },
     {
-      key: 'estado', label: 'ESTADO', tipo: 'text',
-      render: (f) => { const b = badgeEstado(f.estado); return <span style={{ background: b.bg, color: b.color, padding: '3px 9px', borderRadius: '999px', fontSize: '11px', fontWeight: 800 }}>{b.texto}</span> },
+      key: 'estado',
+      label: 'ESTADO',
+      tipo: 'text',
+      render: (f) => {
+        const b = badgeEstado(f.estado)
+        return (
+          <span style={{ background: b.bg, color: b.color, padding: '3px 9px', borderRadius: '999px', fontSize: '11px', fontWeight: 800, whiteSpace: 'nowrap' }}>
+            {b.texto}
+          </span>
+        )
+      },
     },
   ] : [
-    { key: 'periodo', label: 'PERÍODO', tipo: 'fecha', valor: (f) => f.fecha_inicio, render: (f) => `${fmtFecha(f.fecha_inicio)} → ${fmtFecha(f.fecha_fin)}` },
+    {
+      key: 'periodo',
+      label: 'PERÍODO',
+      tipo: 'fecha',
+      valor: (f) => f.fecha_inicio,
+      render: (f) => (
+        <div style={{ lineHeight: '1.4', fontSize: '11px' }}>
+          <div>{fmtFecha(f.fecha_inicio)}</div>
+          <div style={{ color: '#6b7280' }}>→ {fmtFecha(f.fecha_fin)}</div>
+        </div>
+      ),
+    },
     { key: 'planta_nombre', label: 'PLANTA', tipo: 'text' },
     { key: 'proveedor_nombre', label: 'PROVEEDOR', tipo: 'text' },
     { key: 'grupo_producto_nombre', label: 'GRUPO', tipo: 'text' },
@@ -255,8 +319,17 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
     { key: 'bdc', label: 'BDC', tipo: 'num', align: 'right', valor: (f) => fmtGLS(f.bdc) },
     { key: 'bdo', label: 'BDO', tipo: 'num', align: 'right', render: (f) => <strong style={{ color: '#7C3AED' }}>{fmtGLS(f.bdo)}</strong>, valor: (f) => f.bdo },
     {
-      key: 'estado', label: 'ESTADO', tipo: 'text',
-      render: (f) => { const b = badgeEstado(f.estado); return <span style={{ background: b.bg, color: b.color, padding: '3px 9px', borderRadius: '999px', fontSize: '11px', fontWeight: 800 }}>{b.texto}</span> },
+      key: 'estado',
+      label: 'ESTADO',
+      tipo: 'text',
+      render: (f) => {
+        const b = badgeEstado(f.estado)
+        return (
+          <span style={{ background: b.bg, color: b.color, padding: '3px 9px', borderRadius: '999px', fontSize: '11px', fontWeight: 800, whiteSpace: 'nowrap' }}>
+            {b.texto}
+          </span>
+        )
+      },
     },
   ]
 
@@ -264,18 +337,23 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
 
   const renderIndicadorRT = () => {
     const config = {
-      [RT_STATUS.CONNECTING]:    { bg: '#FEF3C7', color: '#92400E', text: '🟡 Conectando...' },
-      [RT_STATUS.LIVE]:          { bg: '#D1FAE5', color: '#065F46', text: '🟢 En vivo' },
-      [RT_STATUS.RECONNECTING]:  { bg: '#FFEDD5', color: '#9A3412', text: '🟠 Reconectando...' },
-      [RT_STATUS.ERROR]:         { bg: '#FEE2E2', color: '#991B1B', text: '🔴 Desconectado' },
+      [RT_STATUS.CONNECTING]: { bg: '#FEF3C7', color: '#92400E', text: '🟡 Conectando...' },
+      [RT_STATUS.LIVE]: { bg: '#D1FAE5', color: '#065F46', text: '🟢 En vivo' },
+      [RT_STATUS.RECONNECTING]: { bg: '#FFEDD5', color: '#9A3412', text: '🟠 Reconectando...' },
+      [RT_STATUS.ERROR]: { bg: '#FEE2E2', color: '#991B1B', text: '🔴 Desconectado' },
     }
     const c = config[rtStatus]
     return (
       <span style={{
-        padding: '4px 10px', borderRadius: '999px',
-        backgroundColor: c.bg, color: c.color,
-        fontSize: '11px', fontWeight: 700,
-        display: 'inline-flex', alignItems: 'center', gap: '4px',
+        padding: '4px 10px',
+        borderRadius: '999px',
+        backgroundColor: c.bg,
+        color: c.color,
+        fontSize: '11px',
+        fontWeight: 700,
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '4px',
       }}>
         {c.text}
       </span>
@@ -283,8 +361,8 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
   }
 
   return (
-    <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
-      {/* 🆕 NUEVO: CSS para animación de highlight y fade del badge */}
+    // ✅ CAMBIO: maxWidth 1400px → 100% para aprovechar todo el ancho
+    <div style={{ maxWidth: '100%', margin: '0 auto' }}>
       <style>{`
         @keyframes highlightFade {
           0% { background-color: #dbeafe; }
@@ -296,7 +374,7 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
           70% { opacity: 1; transform: scale(1); }
           100% { opacity: 0; transform: scale(0.8); }
         }
-        .fila-nueva {
+        .fila-nueva td {
           animation: highlightFade 3s ease-out forwards;
         }
       `}</style>
@@ -325,15 +403,13 @@ export default function ConsultaRegistros({ onVolver, rol, permisos }) {
         estados={tab === 'bdc' ? ['activo', 'vencido', 'cancelado'] : ['activa', 'vencida', 'cancelada']}
       />
 
-      {/* 🆕 NUEVO: TablaRegistros con prop para aplicar clase de highlight */}
       <TablaRegistros
         columnas={columnas}
         filas={visibles}
         cargando={cargando}
         vacioTexto="No hay registros con los filtros aplicados."
         renderAcciones={acciones}
-        // 🆕 NUEVO: Función que devuelve la clase CSS para cada fila
-        classNameFila={(f) => registrosNuevos.has(f.id) ? 'fila-nueva' : ''}
+        classNameFila={(f) => (registrosNuevos.has(f.id) ? 'fila-nueva' : '')}
       />
 
       {modalEditar && (

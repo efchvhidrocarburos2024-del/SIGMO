@@ -1,7 +1,16 @@
 -- ═══════════════════════════════════════════════════════════════
--- VISTA v3: GALONAJE es numeric → SUM directo sin regex
+-- 04_vista_viajes_completa.sql (aplicación + mejoras)
+-- Ejecutar en Supabase → SQL Editor
 -- ═══════════════════════════════════════════════════════════════
-CREATE OR REPLACE VIEW vista_viajes_completa AS
+
+-- Por si existe una versión vieja con otras columnas (CREATE OR REPLACE
+-- falla si cambia la lista de columnas)
+DROP VIEW IF EXISTS vista_viajes_completa;
+
+-- ══ VISTA v3: GALONAJE es numeric → SUM directo sin regex ══
+CREATE VIEW vista_viajes_completa
+WITH (security_invoker = true)   -- ✅ mejora: respeta el RLS del usuario que consulta
+AS
 SELECT 
     t.id_transaccion,
     t.id_planta,
@@ -54,7 +63,7 @@ CREATE INDEX IF NOT EXISTS idx_transacciones_fecha   ON transacciones(fecha_asig
 CREATE INDEX IF NOT EXISTS idx_transacciones_planta  ON transacciones(id_planta);
 CREATE INDEX IF NOT EXISTS idx_transacciones_usuario ON transacciones(id_usuario);
 
-
+-- ══ RPC de conteo (la usa el frontend antes de cada página) ══
 CREATE OR REPLACE FUNCTION fn_contar_viajes_filtrados(
     p_planta_id UUID DEFAULT NULL,
     p_estado TEXT DEFAULT NULL,
