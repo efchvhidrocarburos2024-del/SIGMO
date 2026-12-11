@@ -264,8 +264,8 @@ function App() {
             <h2 style={{ color: 'var(--danger-red)', marginTop: 0 }}>⚠️ Sesión a punto de expirar</h2>
             <p style={{ color: 'var(--text-dark)', marginBottom: '25px', fontSize: '15px' }}>Tu sesión se cerrará en <strong>2 minutos</strong>.</p>
             <div style={{ display: 'flex', gap: '10px' }}>
-              <button onClick={reiniciarTemporizador} style={{ padding: '10px', background: 'var(--primary-green)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold', flex: 1 }}>Mantener sesión</button>
-              <button onClick={cerrarSesion} style={{ padding: '10px', background: '#6B7280', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold', flex: 1 }}>Cerrar ahora</button>
+              <button onClick={() => reiniciarTemporizador()} style={{ padding: '10px', background: 'var(--primary-green)', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold', flex: 1 }}>Mantener sesión</button>
+              <button onClick={() => cerrarSesion()} style={{ padding: '10px', background: '#6B7280', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold', flex: 1 }}>Cerrar ahora</button>
             </div>
           </div>
         </div>
@@ -305,10 +305,10 @@ function App() {
                 {pantallaAccesible === 'lotes' && <RegistroLotes />}
                 {pantallaAccesible === 'admin' && <RegistroViajes />}
                 {pantallaAccesible === 'excepciones' && <Excepciones />}
-                {pantallaAccesible === 'precintos' && <ListadoPrecintos />}
+                {/* ✅ CAMBIO: ahora recibe rol y permisos para habilitar el botón Eliminar */}
+                {pantallaAccesible === 'precintos' && <ListadoPrecintos rol={rol} permisos={permisos} />}
                 {pantallaAccesible === 'dashboard' && <Dashboard rol={rol} />}
                 {pantallaAccesible === 'reportes' && <Reportes />}
-                {/* ✅ CORREGIDO: VisualizarViajes ahora recibe rol y permisos (necesarios para anulación del drawer) */}
                 {pantallaAccesible === 'visualizar_viajes' && <VisualizarViajes rol={rol} permisos={permisos} />}
                 {pantallaAccesible === 'bitacora' && <Bitacora />}
                 {pantallaAccesible === 'conciliacion' && <Conciliacion />}

@@ -4,25 +4,34 @@ import toast from 'react-hot-toast'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { PageHeader, Card, Input, Select, Boton, Tabla, Badge, Spinner } from './ui'
+import { ROLES } from '../utils/permisos'   // ✅ NUEVO import
 
-export default function ListadoPrecintos() {
+export default function ListadoPrecintos({ rol, permisos = [] }) {   // ✅ NUEVAS props
   const [precintos, setPrecintos] = useState([])
   const [cargando, setCargando] = useState(true)
   const [filtroTexto, setFiltroTexto] = useState('')
   const [filtroEstado, setFiltroEstado] = useState('')
   const [pagina, setPagina] = useState(0)
   const [totalRegistros, setTotalRegistros] = useState(0)
+  const [refreshKey, setRefreshKey] = useState(0)   // ✅ NUEVO: fuerza recarga tras eliminar
   const itemsPorPagina = 20
 
+  // ✅ NUEVOS estados para eliminación
+  const [precintoAEliminar, setPrecintoAEliminar] = useState(null)
+  const [motivoEliminacion, setMotivoEliminacion] = useState('')
+  const [eliminando, setEliminando] = useState(false)
+
+  // ✅ Regla de visibilidad: rol ADMIN_SISTEMA (minúsculas) o permiso aditivo
+  const puedeEliminar =
+    rol === ROLES.ADMIN_SISTEMA ||
+    (permisos || []).includes('eliminar_precintos')
+
   // --- Muestra el valor EXACTO guardado en BD, con todos sus decimales ---
-  // Supabase devuelve las columnas numeric como STRING -> se usa tal cual.
-  // Ej: "0.098" -> "0.098" | "0.1" -> "0.1" | "20.00000" -> "20" (se limpian ceros sobrantes)
   const formatearValor = (valor) => {
     if (valor === null || valor === undefined || valor === '') return '0'
     if (typeof valor === 'string') {
       const num = parseFloat(valor)
       if (isNaN(num)) return valor
-      // Elimina ceros finales innecesarios: 20.00000 -> 20 | 0.098 -> 0.098
       return String(parseFloat(valor))
     }
     const num = Number(valor)
@@ -30,35 +39,35 @@ export default function ListadoPrecintos() {
     return String(num)
   }
 
-  useEffect(() => {
-    async function cargarPrecintos() {
-      setCargando(true)
+ useEffect(() => {
+  async function cargarPrecintos() {
+    setCargando(true)
 
-      let query = supabase
-        .from('precintos')
-        .select(`
-          id_precinto, correlativo, estado, color, valor_sin_igv, fecha_recepcion, plantas ( nombre )
-        `, { count: 'exact' })
+    let query = supabase
+      .from('precintos')
+      .select(`
+        id_precinto, correlativo, estado, color, valor_sin_igv, fecha_recepcion, plantas ( nombre )
+      `, { count: 'exact' })
 
-      if (filtroTexto) query = query.ilike('correlativo', `%${filtroTexto}%`)
-      if (filtroEstado) query = query.eq('estado', filtroEstado)
+    if (filtroTexto) query = query.ilike('correlativo', `%${filtroTexto}%`)
+    if (filtroEstado) query = query.eq('estado', filtroEstado)
 
-      const from = pagina * itemsPorPagina
-      const to = from + itemsPorPagina - 1
+    const from = pagina * itemsPorPagina
+    const to = from + itemsPorPagina - 1
 
-      query = query.order('fecha_recepcion', { ascending: false }).range(from, to)
+    query = query.order('fecha_recepcion', { ascending: false }).range(from, to)
 
-      const { data, error, count } = await query
+    const { data, error, count } = await query
 
-      if (!error && data) {
-        setPrecintos(data)
-        setTotalRegistros(count || 0)
-      }
-      setCargando(false)
+    if (!error && data) {
+      setPrecintos(data)
+      setTotalRegistros(count || 0)
     }
+    setCargando(false)
+  }
 
-    cargarPrecintos()
-  }, [pagina, filtroTexto, filtroEstado])
+  cargarPrecintos()
+}, [pagina, filtroTexto, filtroEstado, refreshKey])
 
   const totalPaginas = Math.ceil(totalRegistros / itemsPorPagina)
 
@@ -66,6 +75,54 @@ export default function ListadoPrecintos() {
     setFiltroTexto('')
     setFiltroEstado('')
     setPagina(0)
+  }
+
+  // ✅ NUEVO: apertura del modal de confirmación
+  const abrirConfirmacionEliminar = (p) => {
+    setPrecintoAEliminar(p)
+    setMotivoEliminacion('')
+  }
+
+  // ✅ NUEVO: cierre del modal
+  const cerrarConfirmacionEliminar = () => {
+    if (eliminando) return
+    setPrecintoAEliminar(null)
+    setMotivoEliminacion('')
+  }
+
+  // ✅ NUEVO: ejecución de la eliminación vía RPC
+  const confirmarEliminacion = async () => {
+    if (!precintoAEliminar) return
+    if (motivoEliminacion.trim().length < 5) {
+      return toast.error('Ingresa un motivo válido (mínimo 5 caracteres)')
+    }
+
+    setEliminando(true)
+    try {
+      const { data, error } = await supabase.rpc('fn_admin_eliminar_precinto', {
+        p_id_precinto: precintoAEliminar.id_precinto,
+        p_motivo: motivoEliminacion.trim()
+      })
+
+      if (error) throw error
+      if (!data?.ok) throw new Error(data?.error || 'No se pudo eliminar (bloqueado por RLS).')
+
+      toast.success(`🗑️ Precinto ${data.correlativo} eliminado`)
+
+      const eraUltimoDePagina = precintos.length === 1 && pagina > 0
+      setPrecintoAEliminar(null)
+      setMotivoEliminacion('')
+
+      if (eraUltimoDePagina) {
+        setPagina(p => p - 1)        // el useEffect recarga al cambiar la página
+      } else {
+        setRefreshKey(k => k + 1)    // fuerza recarga sin cambiar la página
+      }
+    } catch (error) {
+      toast.error('❌ ' + error.message)   // el RAISE EXCEPTION llega como mensaje legible
+    } finally {
+      setEliminando(false)
+    }
   }
 
   // --- EXPORTAR A EXCEL (CSV) ---
@@ -123,7 +180,6 @@ export default function ListadoPrecintos() {
 
     const doc = new jsPDF('landscape', 'pt', 'a4')
 
-    // Cabecera
     doc.setFontSize(18)
     doc.setTextColor(11, 95, 165)
     doc.text('PETROAMÉRICA', 40, 40)
@@ -140,7 +196,6 @@ export default function ListadoPrecintos() {
     if (filtroEstado) filtrosAplicados += ` | Estado: ${filtroEstado}`
     doc.text(filtrosAplicados, 40, 80)
 
-    // Tabla
     const tableColumn = ['Correlativo', 'Planta', 'Color', 'Valor (US$)', 'Estado', 'Fecha Recepción']
     const tableRows = data.map(p => [
       p.correlativo,
@@ -162,7 +217,6 @@ export default function ListadoPrecintos() {
       margin: { top: 100, left: 40, right: 40 }
     })
 
-    // Pie de página
     const pageCount = doc.internal.getNumberOfPages()
     for (let i = 1; i <= pageCount; i++) {
       doc.setPage(i)
@@ -243,7 +297,10 @@ export default function ListadoPrecintos() {
       ) : (
         <>
           <Tabla
-            columnas={['Correlativo', 'Planta', 'Color', 'Valor (US$)', 'Estado', 'Fecha']}
+            columnas={[
+              'Correlativo', 'Planta', 'Color', 'Valor (US$)', 'Estado', 'Fecha',
+              ...(puedeEliminar ? ['Acciones'] : [])   // ✅ columna condicional por rol
+            ]}
             hayDatos={precintos.length > 0}
             vacio="No se encontraron precintos con estos filtros."
           >
@@ -261,6 +318,33 @@ export default function ListadoPrecintos() {
                 <td style={{ color: 'var(--text-light)' }}>
                   {new Date(p.fecha_recepcion).toLocaleDateString('es-PE')}
                 </td>
+                {puedeEliminar && (
+                  <td style={{ textAlign: 'center' }}>
+                    {/* ✅ Deshabilitado visualmente si está ASIGNADO (la RPC igual lo bloquea) */}
+                    <button
+                      onClick={() => abrirConfirmacionEliminar(p)}
+                      disabled={p.estado === 'ASIGNADO'}
+                      title={
+                        p.estado === 'ASIGNADO'
+                          ? 'Precinto asignado a un viaje activo: anúlalo primero desde Registro de Viajes'
+                          : 'Eliminar precinto definitivamente'
+                      }
+                      style={{
+                        padding: '6px 10px',
+                        fontSize: '12px',
+                        fontWeight: 'bold',
+                        borderRadius: '6px',
+                        cursor: p.estado === 'ASIGNADO' ? 'not-allowed' : 'pointer',
+                        border: '1px solid #dc2626',
+                        backgroundColor: p.estado === 'ASIGNADO' ? '#fee2e2' : '#dc2626',
+                        color: p.estado === 'ASIGNADO' ? '#991b1b' : 'white',
+                        opacity: p.estado === 'ASIGNADO' ? 0.6 : 1,
+                      }}
+                    >
+                      🗑️ Eliminar
+                    </button>
+                  </td>
+                )}
               </tr>
             ))}
           </Tabla>
@@ -311,6 +395,62 @@ export default function ListadoPrecintos() {
             </div>
           </div>
         </>
+      )}
+
+      {/* ✅ MODAL DE CONFIRMACIÓN DE ELIMINACIÓN */}
+      {precintoAEliminar && (
+        <div className="modal-overlay" style={{
+          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          backgroundColor: 'rgba(0,0,0,0.6)',
+          display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 2000
+        }}>
+          <div style={{
+            backgroundColor: 'white', padding: '30px', borderRadius: '12px',
+            width: '90%', maxWidth: '480px', boxShadow: '0 10px 25px rgba(0,0,0,0.2)'
+          }}>
+            <h3 style={{ margin: '0 0 15px 0', color: '#B91C1C', fontSize: '20px' }}>
+              ⚠️ Confirmar eliminación de precinto
+            </h3>
+
+            <div style={{
+              backgroundColor: '#FEF2F2', border: '1px solid #FECACA', borderRadius: '8px',
+              padding: '12px', marginBottom: '15px', fontSize: '14px', color: '#7F1D1D'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <strong>{precintoAEliminar.correlativo}</strong>
+                <span>·</span>
+                <span>{precintoAEliminar.plantas?.nombre || 'Sin planta'}</span>
+                <span>·</span>
+                <Badge variante={varianteEstado(precintoAEliminar.estado)}>{precintoAEliminar.estado}</Badge>
+              </div>
+              <div style={{ marginTop: '8px' }}>
+                Esta acción es <strong>irreversible</strong>. El precinto y su valor
+                US$ {formatearValor(precintoAEliminar.valor_sin_igv)} se eliminarán del inventario.
+              </div>
+            </div>
+
+            <Input
+              label="Motivo de eliminación *"
+              value={motivoEliminacion}
+              onChange={(e) => setMotivoEliminacion(e.target.value)}
+              placeholder="Ej. Precinto dañado registrado por error en el lote"
+            />
+
+            <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>
+              <Boton variante="outline" onClick={cerrarConfirmacionEliminar} disabled={eliminando} style={{ flex: 1 }}>
+                Cancelar
+              </Boton>
+              <Boton
+                variante="danger"
+                onClick={confirmarEliminacion}
+                disabled={eliminando || motivoEliminacion.trim().length < 5}
+                style={{ flex: 2 }}
+              >
+                {eliminando ? 'Eliminando...' : '🗑️ Sí, eliminar definitivamente'}
+              </Boton>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   )
