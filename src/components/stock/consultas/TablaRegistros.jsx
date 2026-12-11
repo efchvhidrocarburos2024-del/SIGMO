@@ -28,6 +28,7 @@ const thS2 = {
   top: 0,
   zIndex: 3,
   backgroundColor: '#0033A0',
+  color: 'white',   // ✅ AGREGAR: texto blanco sobre fondo azul
 }
 
 const tdS2 = {
