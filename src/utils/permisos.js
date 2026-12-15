@@ -72,7 +72,6 @@ export const CATALOGO_PERMISOS = [
       { key: 'bitacora', label: 'Bitácora', desc: 'Registro de eventos y auditoría operativa.' },
       { key: 'plantas', label: 'Gestión de Plantas', desc: 'Crear/editar plantas y terminales.', sensible: true },
       { key: 'respaldos', label: 'Panel de Respaldos', desc: 'Respaldos y restauración de datos.', sensible: true },
-      // ✅ NUEVO: permiso aditivo para eliminar precintos (por defecto solo ADMIN_SISTEMA)
       { key: 'eliminar_precintos', label: 'Eliminar registros de precintos', desc: 'Borrado físico de precintos sin historial. Solo admin por defecto.', sensible: true },
     ],
   },
@@ -88,6 +87,9 @@ export const CATALOGO_PERMISOS = [
       { key: 'solicitar_stock', label: 'Solicitar / Ceder', desc: 'Solicitar más cuota o ceder parte a otro asesor.' },
       { key: 'reasignar_stock', label: 'Reasignar Cuota', desc: 'Mover galones entre asesores sin aprobación.', sensible: true },
       { key: 'anular_stock', label: 'Anular registros', desc: 'Soft-delete de cuotas y BDC con motivo.', sensible: true },
+      // ✅ NUEVOS: permisos para los 2 dashboards
+      { key: 'dashboard_stock', label: 'Dashboard de Stock', desc: 'Acceso a los 2 dashboards (ventas y cuotas vs. ventas).' },
+      { key: 'dashboard_stock_global', label: 'Dashboard con visión global', desc: 'Ver todas las plantas y asesores (no solo los propios).', sensible: true },
     ],
   },
   {

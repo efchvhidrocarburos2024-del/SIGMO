@@ -1,3 +1,4 @@
+// src/components/stock/GestionStock.jsx
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../../supabase'
 import toast from 'react-hot-toast'
@@ -8,6 +9,9 @@ import SolicitarCederCuota from './SolicitarCederCuota'
 import ReasignarCuota from './ReasignarCuota'
 import HistorialCuotas from './HistorialCuotas'
 import ConsultaRegistros from './ConsultaRegistros'
+// ✅ NUEVOS: imports de los 2 dashboards
+import DashboardVentas from './DashboardVentas'
+import DashboardCuotas from './DashboardCuotas'
 
 const AZUL_PROFUNDO = '#001B5E'
 const AZUL_CORPORATIVO = '#0033A0'
@@ -99,10 +103,12 @@ export default function GestionStock({ setPantalla, rol, permisos = [] }) {
     ['admin_sistema','admin_planta','jefe_operaciones','analista_operaciones'].includes(rol)
   const puedeSolicitar = permisos.includes('solicitar_stock') ||
     ['admin_sistema','asesor_comercial','analista_comercial','jefe_comercial'].includes(rol)
-  // ✅ Potestad de reasignación: solo Jefe Comercial, Jefe Pricing y Admin (contingencia)
   const puedeReasignar = permisos.includes('reasignar_stock') ||
     ['jefe_comercial','jefe_pricing','admin_sistema'].includes(rol)
   const puedeConsultar = permisos.includes('consultar_stock') || permisos.includes('mod_stock') ||
+    ['admin_sistema','admin_planta','jefe_operaciones','analista_operaciones','asesor_comercial','analista_comercial','jefe_comercial','jefe_pricing','auditor'].includes(rol)
+  // ✅ NUEVO: permiso para dashboards
+  const puedeDashboard = permisos.includes('dashboard_stock') ||
     ['admin_sistema','admin_planta','jefe_operaciones','analista_operaciones','asesor_comercial','analista_comercial','jefe_comercial','jefe_pricing','auditor'].includes(rol)
 
   const Header = ({ titulo, onVolver, textoVolver = '← Volver al Menú' }) => (
@@ -181,6 +187,22 @@ export default function GestionStock({ setPantalla, rol, permisos = [] }) {
               <h3 style={{ color: AZUL_CORPORATIVO, marginBottom: '10px', fontSize: '18px' }}>Historial</h3>
               <p style={{ color: 'var(--text-light)', fontSize: '13px' }}>Consulta el historial de movimientos.</p>
             </div>
+
+            {/* ✅ NUEVAS TARJETAS: 2 Dashboards */}
+            {puedeDashboard && (
+              <div onClick={() => setVista('dashboard_ventas')} {...propsTarjeta('dashboard_ventas')}>
+                <div style={{ fontSize: '50px', marginBottom: '15px' }}>📊</div>
+                <h3 style={{ color: AZUL_CORPORATIVO, marginBottom: '10px', fontSize: '18px' }}>Dashboard de Ventas</h3>
+                <p style={{ color: 'var(--text-light)', fontSize: '13px' }}>KPIs operativos, tendencia y detalle por asesor.</p>
+              </div>
+            )}
+            {puedeDashboard && (
+              <div onClick={() => setVista('dashboard_cuotas')} {...propsTarjeta('dashboard_cuotas')}>
+                <div style={{ fontSize: '50px', marginBottom: '15px' }}>📈</div>
+                <h3 style={{ color: AZUL_CORPORATIVO, marginBottom: '10px', fontSize: '18px' }}>Cuotas vs. Ventas</h3>
+                <p style={{ color: 'var(--text-light)', fontSize: '13px' }}>Control de stock, proyección PVO y semáforo de riesgo.</p>
+              </div>
+            )}
           </div>
         </main>
       </div>
@@ -200,5 +222,8 @@ export default function GestionStock({ setPantalla, rol, permisos = [] }) {
   if (vista === 'solicitar_ceder') return contenedor('Solicitar / Ceder Cuota', <SolicitarCederCuota onVolver={() => setVista('menu')} rol={rol} sesion={sesion} />)
   if (vista === 'reasignar') return contenedor('Reasignar Cuota', <ReasignarCuota onVolver={() => setVista('menu')} rol={rol} />)
   if (vista === 'historial') return contenedor('Historial de Cuotas', <HistorialCuotas onVolver={() => setVista('menu')} />)
+  // ✅ NUEVOS: renders de los 2 dashboards
+  if (vista === 'dashboard_ventas') return contenedor('Dashboard de Ventas', <DashboardVentas onVolver={() => setVista('menu')} rol={rol} permisos={permisos} />)
+  if (vista === 'dashboard_cuotas') return contenedor('Cuotas vs. Ventas', <DashboardCuotas onVolver={() => setVista('menu')} rol={rol} permisos={permisos} />)
   return null
 }
