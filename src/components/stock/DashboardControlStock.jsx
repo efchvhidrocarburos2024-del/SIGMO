@@ -158,7 +158,7 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
 
   return (
     <div style={{ minHeight: '100vh', backgroundColor: GRIS_CLARO }}>
-      {/* Header corporativo estilo Power BI */}
+      {/* Header corporativo */}
       <header
         style={{
           background: `linear-gradient(118deg, ${AZUL_PROF} 0%, ${AZUL} 45%, ${AZUL_MEDIO} 78%, ${CYAN} 100%)`,
@@ -187,8 +187,7 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
                 borderRadius: '6px',
                 cursor: 'pointer',
                 fontSize: '13px',
-                fontWeight: 600,
-                transition: 'all 0.2s'
+                fontWeight: 600
               }}
             >
               ← Volver al Menú
@@ -554,8 +553,7 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
                         style={{
                           background: expandidos[kT] ? '#DBEAFE' : '#EFF6FF',
                           cursor: 'pointer',
-                          borderBottom: '1px solid #DBEAFE',
-                          transition: 'background 0.2s'
+                          borderBottom: '1px solid #DBEAFE'
                         }}
                       >
                         <td style={{ padding: '12px', fontWeight: 800, color: AZUL, fontSize: '13px' }}>
@@ -619,8 +617,7 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
                                 style={{
                                   background: expandidos[kP] ? '#F1F5F9' : '#F8FAFC',
                                   cursor: 'pointer',
-                                  borderBottom: '1px solid #E5E7EB',
-                                  transition: 'background 0.2s'
+                                  borderBottom: '1px solid #E5E7EB'
                                 }}
                               >
                                 <td style={{ padding: '10px 10px 10px 40px', fontWeight: 700, fontSize: '12px' }}>
@@ -655,8 +652,7 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
                                     key={`${kP}-${i}`}
                                     style={{
                                       borderBottom: '1px solid #F1F5F9',
-                                      background: i % 2 ? '#FAFBFC' : 'white',
-                                      transition: 'background 0.2s'
+                                      background: i % 2 ? '#FAFBFC' : 'white'
                                     }}
                                   >
                                     <td style={{ padding: '10px 10px 10px 60px', fontSize: '11px' }}>{f.producto}</td>
@@ -784,8 +780,7 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
                         key={i}
                         style={{
                           borderBottom: '1px solid #F1F5F9',
-                          background: i % 2 ? '#FAFBFC' : 'white',
-                          transition: 'background 0.2s'
+                          background: i % 2 ? '#FAFBFC' : 'white'
                         }}
                       >
                         <td style={{ padding: '8px', fontSize: '11px' }}>{f.terminal}</td>
@@ -895,8 +890,7 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
                     key={i}
                     style={{
                       borderBottom: '1px solid #F1F5F9',
-                      background: i % 2 ? '#FAFBFC' : 'white',
-                      transition: 'background 0.2s'
+                      background: i % 2 ? '#FAFBFC' : 'white'
                     }}
                   >
                     <td style={{ padding: '8px', fontSize: '11px' }}>{f.terminal}</td>
@@ -913,7 +907,7 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
         </Card>
       </div>
 
-      {/* Animación CSS para el indicador "En vivo" */}
+      {/* Animación CSS */}
       <style>{`
         @keyframes pulse {
           0%, 100% { opacity: 1; }

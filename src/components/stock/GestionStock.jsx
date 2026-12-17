@@ -9,7 +9,6 @@ import SolicitarCederCuota from './SolicitarCederCuota'
 import ReasignarCuota from './ReasignarCuota'
 import HistorialCuotas from './HistorialCuotas'
 import ConsultaRegistros from './ConsultaRegistros'
-// ✅ NUEVOS: imports de los 3 dashboards
 import DashboardVentas from './DashboardVentas'
 import DashboardCuotas from './DashboardCuotas'
 import DashboardControlStock from './DashboardControlStock'
@@ -41,7 +40,6 @@ export default function GestionStock({ setPantalla, rol, permisos = [] }) {
     supabase.auth.getSession().then(({ data }) => setSesion(data?.session || null))
   }, [])
 
-  // ── Contador de requerimientos pendientes donde yo soy el cedente ──
   const contarPendientes = useCallback(async () => {
     try {
       const { data: { session } } = await supabase.auth.getSession()
@@ -58,12 +56,10 @@ export default function GestionStock({ setPantalla, rol, permisos = [] }) {
     }
   }, [])
 
-  // Recalcular al montar y cada vez que se vuelve al menú
   useEffect(() => {
     if (vista === 'menu') contarPendientes()
   }, [vista, contarPendientes])
 
-  // ── Aviso a asesores cuya cuota fue reasignada por el jefe en las últimas 24 h ──
   useEffect(() => {
     const avisar = async () => {
       try {
@@ -108,7 +104,6 @@ export default function GestionStock({ setPantalla, rol, permisos = [] }) {
     ['jefe_comercial','jefe_pricing','admin_sistema'].includes(rol)
   const puedeConsultar = permisos.includes('consultar_stock') || permisos.includes('mod_stock') ||
     ['admin_sistema','admin_planta','jefe_operaciones','analista_operaciones','asesor_comercial','analista_comercial','jefe_comercial','jefe_pricing','auditor'].includes(rol)
-  // ✅ NUEVO: permiso para dashboards
   const puedeDashboard = permisos.includes('dashboard_stock') ||
     ['admin_sistema','admin_planta','jefe_operaciones','analista_operaciones','asesor_comercial','analista_comercial','jefe_comercial','jefe_pricing','auditor'].includes(rol)
 
@@ -188,8 +183,6 @@ export default function GestionStock({ setPantalla, rol, permisos = [] }) {
               <h3 style={{ color: AZUL_CORPORATIVO, marginBottom: '10px', fontSize: '18px' }}>Historial</h3>
               <p style={{ color: 'var(--text-light)', fontSize: '13px' }}>Consulta el historial de movimientos.</p>
             </div>
-
-            {/* ✅ NUEVAS TARJETAS: 3 Dashboards */}
             {puedeDashboard && (
               <div onClick={() => setVista('dashboard_ventas')} {...propsTarjeta('dashboard_ventas')}>
                 <div style={{ fontSize: '50px', marginBottom: '15px' }}>📊</div>
@@ -230,7 +223,6 @@ export default function GestionStock({ setPantalla, rol, permisos = [] }) {
   if (vista === 'solicitar_ceder') return contenedor('Solicitar / Ceder Cuota', <SolicitarCederCuota onVolver={() => setVista('menu')} rol={rol} sesion={sesion} />)
   if (vista === 'reasignar') return contenedor('Reasignar Cuota', <ReasignarCuota onVolver={() => setVista('menu')} rol={rol} />)
   if (vista === 'historial') return contenedor('Historial de Cuotas', <HistorialCuotas onVolver={() => setVista('menu')} />)
-  // ✅ NUEVOS: renders de los 3 dashboards
   if (vista === 'dashboard_ventas') return contenedor('Dashboard de Ventas', <DashboardVentas onVolver={() => setVista('menu')} rol={rol} permisos={permisos} />)
   if (vista === 'dashboard_cuotas') return contenedor('Cuotas vs. Ventas', <DashboardCuotas onVolver={() => setVista('menu')} rol={rol} permisos={permisos} />)
   if (vista === 'control_stock') return contenedor('Control General de Stock', <DashboardControlStock onVolver={() => setVista('menu')} rol={rol} permisos={permisos} />)
