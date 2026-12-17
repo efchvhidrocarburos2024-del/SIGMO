@@ -13,8 +13,8 @@ const AZUL = '#0033A0', CYAN = '#00AEEF', VERDE = '#166534'
 const ROJO = '#DC2626', AMARILLO = '#D97706', GRIS = '#6b7280'
 
 const PRODUCTOS = [
-  { codigo: 'PREMIUM', label: 'GASOLINA PREMIUM' },
-  { codigo: 'REGULAR', label: 'GASOLINA REGULAR' },
+  { codigo: 'PREMIUM', label: 'PREMIUM' },
+  { codigo: 'REGULAR', label: 'REGULAR' },
   { codigo: 'DIESEL', label: 'DIESEL' },
 ]
 
