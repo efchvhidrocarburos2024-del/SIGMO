@@ -9,9 +9,10 @@ import SolicitarCederCuota from './SolicitarCederCuota'
 import ReasignarCuota from './ReasignarCuota'
 import HistorialCuotas from './HistorialCuotas'
 import ConsultaRegistros from './ConsultaRegistros'
-// ✅ NUEVOS: imports de los 2 dashboards
+// ✅ NUEVOS: imports de los 3 dashboards
 import DashboardVentas from './DashboardVentas'
 import DashboardCuotas from './DashboardCuotas'
+import DashboardControlStock from './DashboardControlStock'
 
 const AZUL_PROFUNDO = '#001B5E'
 const AZUL_CORPORATIVO = '#0033A0'
@@ -188,7 +189,7 @@ export default function GestionStock({ setPantalla, rol, permisos = [] }) {
               <p style={{ color: 'var(--text-light)', fontSize: '13px' }}>Consulta el historial de movimientos.</p>
             </div>
 
-            {/* ✅ NUEVAS TARJETAS: 2 Dashboards */}
+            {/* ✅ NUEVAS TARJETAS: 3 Dashboards */}
             {puedeDashboard && (
               <div onClick={() => setVista('dashboard_ventas')} {...propsTarjeta('dashboard_ventas')}>
                 <div style={{ fontSize: '50px', marginBottom: '15px' }}>📊</div>
@@ -201,6 +202,13 @@ export default function GestionStock({ setPantalla, rol, permisos = [] }) {
                 <div style={{ fontSize: '50px', marginBottom: '15px' }}>📈</div>
                 <h3 style={{ color: AZUL_CORPORATIVO, marginBottom: '10px', fontSize: '18px' }}>Cuotas vs. Ventas</h3>
                 <p style={{ color: 'var(--text-light)', fontSize: '13px' }}>Control de stock, proyección PVO y semáforo de riesgo.</p>
+              </div>
+            )}
+            {puedeDashboard && (
+              <div onClick={() => setVista('control_stock')} {...propsTarjeta('control_stock')}>
+                <div style={{ fontSize: '50px', marginBottom: '15px' }}>📦</div>
+                <h3 style={{ color: AZUL_CORPORATIVO, marginBottom: '10px', fontSize: '18px' }}>Control General de Stock</h3>
+                <p style={{ color: 'var(--text-light)', fontSize: '13px' }}>Cuotas, proyección PVO y semáforo de agotamiento.</p>
               </div>
             )}
           </div>
@@ -222,8 +230,9 @@ export default function GestionStock({ setPantalla, rol, permisos = [] }) {
   if (vista === 'solicitar_ceder') return contenedor('Solicitar / Ceder Cuota', <SolicitarCederCuota onVolver={() => setVista('menu')} rol={rol} sesion={sesion} />)
   if (vista === 'reasignar') return contenedor('Reasignar Cuota', <ReasignarCuota onVolver={() => setVista('menu')} rol={rol} />)
   if (vista === 'historial') return contenedor('Historial de Cuotas', <HistorialCuotas onVolver={() => setVista('menu')} />)
-  // ✅ NUEVOS: renders de los 2 dashboards
+  // ✅ NUEVOS: renders de los 3 dashboards
   if (vista === 'dashboard_ventas') return contenedor('Dashboard de Ventas', <DashboardVentas onVolver={() => setVista('menu')} rol={rol} permisos={permisos} />)
   if (vista === 'dashboard_cuotas') return contenedor('Cuotas vs. Ventas', <DashboardCuotas onVolver={() => setVista('menu')} rol={rol} permisos={permisos} />)
+  if (vista === 'control_stock') return contenedor('Control General de Stock', <DashboardControlStock onVolver={() => setVista('menu')} rol={rol} permisos={permisos} />)
   return null
 }
