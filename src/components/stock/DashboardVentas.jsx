@@ -118,14 +118,6 @@ export default function DashboardVentas({ rol, permisos, onVolver }) {
   })
   const datosAsesor = Object.values(porAsesor).sort((a, b) => b.galonaje - a.galonaje).slice(0, 5)
 
-  const porEstado = {}
-  filas.forEach((f) => {
-    const key = f.estado_scop || 'SIN ESTADO'
-    porEstado[key] = porEstado[key] || { estado: key, cantidad: 0 }
-    porEstado[key].cantidad += 1
-  })
-  const datosEstado = Object.values(porEstado).sort((a, b) => b.cantidad - a.cantidad)
-
   const filasOrdenadas = [...filas].sort((a, b) => {
     const valA = a[ordenCampo]
     const valB = b[ordenCampo]
@@ -154,23 +146,65 @@ export default function DashboardVentas({ rol, permisos, onVolver }) {
     return ordenDir === 'asc' ? ' ↑' : ' ↓'
   }
 
+  // ✅ Tarjetas KPI dinámicas con texto ajustable
   const kpiCard = (titulo, valor, sub, color, icono) => (
     <Card
       style={{
-        padding: '16px',
+        padding: '14px 12px',
         textAlign: 'center',
         background: `linear-gradient(135deg, ${color} 0%, ${color}dd 100%)`,
         color: 'white',
         boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
-        border: 'none'
+        border: 'none',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        minHeight: '130px'
       }}
     >
-      <div style={{ fontSize: '24px', marginBottom: '4px' }}>{icono}</div>
-      <div style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '1px', opacity: 0.9, marginBottom: '4px' }}>
+      <div style={{ fontSize: '22px', marginBottom: '4px', lineHeight: 1 }}>{icono}</div>
+      <div
+        style={{
+          fontSize: '10px',
+          fontWeight: 700,
+          letterSpacing: '0.5px',
+          opacity: 0.95,
+          marginBottom: '6px',
+          lineHeight: 1.2,
+          wordWrap: 'break-word',
+          whiteSpace: 'normal',
+          maxWidth: '100%',
+          textTransform: 'uppercase'
+        }}
+      >
         {titulo}
       </div>
-      <div style={{ fontSize: '22px', fontWeight: 900, margin: '4px 0' }}>{valor}</div>
-      <div style={{ fontSize: '10px', opacity: 0.85 }}>{sub}</div>
+      <div
+        style={{
+          fontSize: '20px',
+          fontWeight: 900,
+          margin: '4px 0',
+          lineHeight: 1.1,
+          wordWrap: 'break-word',
+          overflowWrap: 'break-word',
+          maxWidth: '100%'
+        }}
+      >
+        {valor}
+      </div>
+      <div
+        style={{
+          fontSize: '10px',
+          opacity: 0.9,
+          lineHeight: 1.2,
+          wordWrap: 'break-word',
+          whiteSpace: 'normal',
+          maxWidth: '100%'
+        }}
+      >
+        {sub}
+      </div>
     </Card>
   )
 
@@ -190,6 +224,9 @@ export default function DashboardVentas({ rol, permisos, onVolver }) {
       case 'CERRADA': return { label: '🟡 CERRADA', color: AMARILLO, bg: '#FEF3C7' }
       case 'SOLICITADA': return { label: '🔵 SOLICITADA', color: AZUL, bg: '#DBEAFE' }
       case 'ANULADA': return { label: '❌ ANULADA', color: ROJO, bg: '#FEE2E2' }
+      case 'DESPACHADA': return { label: '📦 DESPACHADA', color: '#6B7280', bg: '#F3F4F6' }
+      case 'POR DESPACHAR': return { label: '⏳ POR DESPACHAR', color: '#6B7280', bg: '#F3F4F6' }
+      case 'RECHAZADA': return { label: '❌ RECHAZADA', color: ROJO, bg: '#FEE2E2' }
       default: return { label: estado || '—', color: GRIS, bg: '#F3F4F6' }
     }
   }
@@ -205,7 +242,7 @@ export default function DashboardVentas({ rol, permisos, onVolver }) {
 
   return (
     <div style={{ minHeight: '100vh', backgroundColor: GRIS_CLARO }}>
-      {/* Header simplificado */}
+      {/* Header */}
       <header
         style={{
           background: `linear-gradient(118deg, #001B5E 0%, ${AZUL} 45%, ${AZUL_MEDIO} 78%, ${CYAN} 100%)`,
@@ -335,8 +372,8 @@ export default function DashboardVentas({ rol, permisos, onVolver }) {
           </div>
         </Card>
 
-        {/* KPIs en 1 fila de 6 */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '12px', marginBottom: '16px' }}>
+        {/* ✅ KPIs dinámicos - Grid adaptable */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px', marginBottom: '16px' }}>
           {kpiCard('GALONAJE', fmtGLS(kpis?.galonaje || 0), 'gls vendidos', AZUL, '⛽')}
           {kpiCard('MONTO', fmtMoneda(kpis?.monto || 0), 'facturado', VERDE, '💰')}
           {kpiCard('OPERACIONES', kpis?.operaciones || 0, `${kpis?.asesores || 0} asesores`, CYAN, '📋')}
@@ -431,7 +468,7 @@ export default function DashboardVentas({ rol, permisos, onVolver }) {
           </div>
         </Card>
 
-        {/* Gráficos - 3 columnas */}
+        {/* ✅ Gráficos - 3 columnas (sin Estado SCOP) */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '16px', marginBottom: '16px' }}>
           <Card style={{ padding: '16px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
             <h4 style={{ margin: '0 0 12px', color: AZUL, fontSize: '13px', fontWeight: 800 }}>🏭 Galonaje por Planta</h4>
@@ -472,25 +509,6 @@ export default function DashboardVentas({ rol, permisos, onVolver }) {
             </ResponsiveContainer>
           </Card>
         </div>
-
-        {/* Gráfico Estado SCOP */}
-        <Card style={{ padding: '16px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
-          <h4 style={{ margin: '0 0 12px', color: AZUL, fontSize: '13px', fontWeight: 800 }}>📦 Distribución por Estado SCOP</h4>
-          <ResponsiveContainer width="100%" height={250}>
-            <BarChart data={datosEstado}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
-              <XAxis dataKey="estado" tick={{ fontSize: 11 }} />
-              <YAxis tick={{ fontSize: 11 }} />
-              <Tooltip formatter={(v) => v + ' operaciones'} />
-              <Legend />
-              <Bar dataKey="cantidad" name="Operaciones" radius={[4, 4, 0, 0]}>
-                {datosEstado.map((entry, index) => (
-                  <Cell key={`cell-${index}`} fill={entry.estado === 'VENDIDA' ? VERDE : entry.estado === 'CERRADA' ? AMARILLO : entry.estado === 'SOLICITADA' ? AZUL : entry.estado === 'ANULADA' ? ROJO : GRIS} />
-                ))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </Card>
       </div>
 
       <style>{`@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }`}</style>
