@@ -204,37 +204,9 @@ export default function GestionStock({ setPantalla, rol, permisos = [] }) {
                 <p style={{ color: 'var(--text-light)', fontSize: '13px' }}>Cuotas, proyección PVO y semáforo de agotamiento.</p>
               </div>
             )}
-            {/* 🆕 NUEVA TARJETA: Control de Registro de Pedidos */}
+            {/* 🆕 Control de Registro de Pedidos */}
             {puedeDashboard && (
               <div onClick={() => setVista('registro_pedidos')} {...propsTarjeta('registro_pedidos')}>
                 <div style={{ fontSize: '50px', marginBottom: '15px' }}>📋</div>
                 <h3 style={{ color: AZUL_CORPORATIVO, marginBottom: '10px', fontSize: '18px' }}>Control de Registro de Pedidos</h3>
-                <p style={{ color: 'var(--text-light)', fontSize: '13px' }}>Seguimiento de pedidos, estados y validación de facturas.</p>
-              </div>
-            )}
-          </div>
-        </main>
-      </div>
-    )
-  }
-
-  const contenedor = (titulo, children) => (
-    <div style={{ minHeight: '100vh', backgroundColor: 'var(--gray-bg)' }}>
-      <Header titulo={titulo} onVolver={() => setVista('menu')} />
-      <div style={{ padding: '30px 40px' }}>{children}</div>
-    </div>
-  )
-
-  if (vista === 'registrar_cuota') return contenedor('Registrar Cuota', <RegistrarCuota onVolver={() => setVista('menu')} rol={rol} />)
-  if (vista === 'registrar_bdc') return contenedor('Registrar BDC', <RegistrarBDC onVolver={() => setVista('menu')} rol={rol} />)
-  if (vista === 'consultar') return contenedor('Consulta y Edición de Registros', <ConsultaRegistros onVolver={() => setVista('menu')} rol={rol} permisos={permisos} />)
-  if (vista === 'solicitar_ceder') return contenedor('Solicitar / Ceder Cuota', <SolicitarCederCuota onVolver={() => setVista('menu')} rol={rol} sesion={sesion} />)
-  if (vista === 'reasignar') return contenedor('Reasignar Cuota', <ReasignarCuota onVolver={() => setVista('menu')} rol={rol} />)
-  if (vista === 'historial') return contenedor('Historial de Cuotas', <HistorialCuotas onVolver={() => setVista('menu')} />)
-  if (vista === 'dashboard_ventas') return contenedor('Dashboard de Ventas', <DashboardVentas modo="ventas" onVolver={() => setVista('menu')} rol={rol} permisos={permisos} />)
-  if (vista === 'dashboard_cuotas') return contenedor('Cuotas vs. Ventas', <DashboardCuotas onVolver={() => setVista('menu')} rol={rol} permisos={permisos} />)
-  if (vista === 'control_stock') return contenedor('Control General de Stock', <DashboardControlStock onVolver={() => setVista('menu')} rol={rol} permisos={permisos} />)
-  // 🆕 NUEVO: Control de Registro de Pedidos (usa DashboardVentas con modo="pedidos")
-  if (vista === 'registro_pedidos') return contenedor('Control de Registro de Pedidos', <DashboardVentas modo="pedidos" onVolver={() => setVista('menu')} rol={rol} permisos={permisos} />)
-  return null
-}
+                <p style={{ color: 'var(--text-light)', fontSize: '13px' }}>Seguimiento de pedidos, estados y match de placas.</p>
