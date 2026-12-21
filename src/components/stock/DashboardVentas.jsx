@@ -1,5 +1,5 @@
 // src/components/stock/DashboardVentas.jsx
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import { supabase } from '../../supabase'
 import toast from 'react-hot-toast'
 import {
@@ -42,6 +42,16 @@ const ESTADO_BG = {
 
 const COLORES_PASTEL = ['#0033A0', '#0057D8', '#00AEEF', '#166534', '#D97706', '#DC2626', '#6b7280', '#8B5CF6']
 
+// ── Presets de fecha (Slicer) ─────────────────────────────────────
+const PRESETS = [
+  { id: 'hoy', label: 'Hoy' },
+  { id: 'ayer', label: 'Ayer' },
+  { id: '7dias', label: '7 días' },
+  { id: '30dias', label: '30 días' },
+  { id: 'mes', label: 'Mes actual' },
+  { id: 'custom', label: 'Personalizado' },
+]
+
 // ── Utilidades de formato ─────────────────────────────────────────
 const fmtFecha = (d) => {
   if (!d) return '—'
@@ -54,19 +64,66 @@ const fmtFecha = (d) => {
   return `${dd}/${mm}/${yy} ${hh}:${min}`
 }
 
+const fmtFechaCorta = (d) => {
+  if (!d) return '—'
+  const fecha = new Date(d)
+  const dd = String(fecha.getDate()).padStart(2, '0')
+  const mm = String(fecha.getMonth() + 1).padStart(2, '0')
+  const yy = String(fecha.getFullYear()).slice(2)
+  return `${dd}/${mm}/${yy}`
+}
+
 const fmtMoneda = (n) =>
   new Intl.NumberFormat('es-PE', { style: 'currency', currency: 'PEN', maximumFractionDigits: 0 }).format(Number(n || 0))
 
+const toISO = (d) => d.toISOString().slice(0, 10)
+
+const getRangoPorPreset = (presetId) => {
+  const hoy = new Date()
+  let desde = hoy, hasta = hoy
+  switch (presetId) {
+    case 'ayer':
+      desde = new Date(hoy.getTime() - 24 * 3600 * 1000)
+      hasta = desde
+      break
+    case '7dias':
+      desde = new Date(hoy.getTime() - 6 * 24 * 3600 * 1000)
+      break
+    case '30dias':
+      desde = new Date(hoy.getTime() - 29 * 24 * 3600 * 1000)
+      break
+    case 'mes':
+      desde = new Date(hoy.getFullYear(), hoy.getMonth(), 1)
+      hasta = new Date(hoy.getFullYear(), hoy.getMonth() + 1, 0)
+      break
+    default:
+      break
+  }
+  return { desde: toISO(desde), hasta: toISO(hasta) }
+}
+
 export default function DashboardVentas({ rol, permisos, onVolver, modo = 'ventas' }) {
+  const esPedidos = modo === 'pedidos'
+  const vistaSQL = esPedidos ? 'vw_control_registro_pedidos' : 'vw_dashboard_ventas_detalle'
+  const funcionKPIs = esPedidos ? 'fn_kpis_registro_pedidos' : 'fn_kpis_ventas_detalle'
+  const titulo = esPedidos ? 'CONTROL DE REGISTRO DE PEDIDOS' : 'DASHBOARD DE VENTAS'
+  const icono = esPedidos ? '📋' : '📊'
+  const tituloTabla = esPedidos ? '📋 Detalle - Registro de Pedidos' : '📋 Detalle - Operaciones de Venta'
+
   // ── Estado de datos ─────────────────────────────────────────────
   const [filas, setFilas] = useState([])
   const [kpis, setKpis] = useState(null)
   const [cargando, setCargando] = useState(true)
   const [ultimaActualizacion, setUltimaActualizacion] = useState(null)
 
-  // ── Filtros comunes ─────────────────────────────────────────────
+  // ── Slicer de fecha ─────────────────────────────────────────────
   const hoy = new Date().toISOString().slice(0, 10)
-  const [fecha, setFecha] = useState(hoy)
+  const [preset, setPreset] = useState('hoy')
+  const [desde, setDesde] = useState(hoy)
+  const [hasta, setHasta] = useState(hoy)
+  const [modoKPI, setModoKPI] = useState('total') // 'total' | 'promedio'
+
+  // ── Filtros comunes ─────────────────────────────────────────────
   const [filtroPlanta, setFiltroPlanta] = useState('')
   const [filtroAsesor, setFiltroAsesor] = useState('')
   const [filtroProducto, setFiltroProducto] = useState('')
@@ -78,34 +135,47 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
   const [filtroProveedor, setFiltroProveedor] = useState('')
   const [estadosActivos, setEstadosActivos] = useState([])
 
+  // ── KPIs interactivos ───────────────────────────────────────────
+  const [kpiActivo, setKpiActivo] = useState('') // 'match' | 'diferente' | ''
+
   // ── Paginación y ordenamiento ───────────────────────────────────
   const [pagina, setPagina] = useState(1)
   const [filasPorPagina, setFilasPorPagina] = useState(25)
   const [ordenCampo, setOrdenCampo] = useState('galonaje')
   const [ordenDir, setOrdenDir] = useState('desc')
 
-  // ── Config según modo ───────────────────────────────────────────
-  const esPedidos = modo === 'pedidos'
-  const vistaSQL = esPedidos ? 'vw_control_registro_pedidos' : 'vw_dashboard_ventas_detalle'
-  const funcionKPIs = esPedidos ? 'fn_kpis_registro_pedidos' : 'fn_kpis_ventas_detalle'
-  const titulo = esPedidos ? 'CONTROL DE REGISTRO DE PEDIDOS' : 'DASHBOARD DE VENTAS'
-  const icono = esPedidos ? '📋' : '📊'
+  // ── Aplicar preset de fecha ─────────────────────────────────────
+  const aplicarPreset = (id) => {
+    setPreset(id)
+    if (id !== 'custom') {
+      const r = getRangoPorPreset(id)
+      setDesde(r.desde)
+      setHasta(r.hasta)
+    }
+  }
+
+  // ── Días del rango (para toggle Total/Promedio) ─────────────────
+  const diasRango = useMemo(() => {
+    const d1 = new Date(desde)
+    const d2 = new Date(hasta)
+    return Math.max(1, Math.round((d2 - d1) / (24 * 3600 * 1000)) + 1)
+  }, [desde, hasta])
 
   // ── Carga de datos ──────────────────────────────────────────────
   const cargar = useCallback(async () => {
     setCargando(true)
     try {
       const { data: k } = await supabase.rpc(funcionKPIs, {
-        p_desde: fecha,
-        p_hasta: fecha
+        p_desde: desde,
+        p_hasta: hasta
       })
       setKpis(k)
 
       let q = supabase
         .from(vistaSQL)
         .select('*')
-        .gte('fecha_registro', `${fecha}T00:00:00`)
-        .lte('fecha_registro', `${fecha}T23:59:59`)
+        .gte('fecha_registro', `${desde}T00:00:00`)
+        .lte('fecha_registro', `${hasta}T23:59:59`)
 
       if (filtroPlanta) q = q.eq('planta', filtroPlanta)
       if (filtroAsesor) q = q.eq('asesor', filtroAsesor)
@@ -114,6 +184,8 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
       if (filtroProveedor) q = q.eq('proveedor', filtroProveedor)
       if (filtroEstado) q = q.eq('estado_scop', filtroEstado)
       if (estadosActivos.length > 0) q = q.in('estado_scop', estadosActivos)
+      if (kpiActivo === 'match') q = q.eq('match_placas', 'match')
+      if (kpiActivo === 'diferente') q = q.in('match_placas', ['diferente', 'sin_pvo'])
       if (busqueda) {
         q = q.or(`placa_ventas.ilike.%${busqueda}%,placa_pvo.ilike.%${busqueda}%,nro_scop.ilike.%${busqueda}%,conductor.ilike.%${busqueda}%,cliente.ilike.%${busqueda}%`)
       }
@@ -128,7 +200,7 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
     } finally {
       setCargando(false)
     }
-  }, [fecha, filtroPlanta, filtroAsesor, filtroProducto, filtroCliente, filtroEstado, filtroProveedor, busqueda, estadosActivos, vistaSQL, funcionKPIs])
+  }, [funcionKPIs, vistaSQL, desde, hasta, filtroPlanta, filtroAsesor, filtroProducto, filtroCliente, filtroEstado, filtroProveedor, busqueda, estadosActivos, kpiActivo])
 
   useEffect(() => { cargar() }, [cargar])
 
@@ -169,6 +241,13 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
   })
   const datosEstado = Object.values(porEstado).sort((a, b) => b.galonaje - a.galonaje)
 
+  // Contadores de estado (para botones)
+  const conteoEstados = {}
+  filas.forEach((f) => {
+    const key = f.estado_scop || 'SIN ESTADO'
+    conteoEstados[key] = (conteoEstados[key] || 0) + 1
+  })
+
   // ── Ordenamiento y paginación ───────────────────────────────────
   const filasOrdenadas = [...filas].sort((a, b) => {
     const valA = a[ordenCampo]
@@ -181,7 +260,7 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
   })
 
   const totalFilas = filasOrdenadas.length
-  const totalPaginas = Math.ceil(totalFilas / filasPorPagina)
+  const totalPaginas = Math.ceil(totalFilas / filasPorPagina) || 1
   const filasPaginadas = filasOrdenadas.slice((pagina - 1) * filasPorPagina, pagina * filasPorPagina)
 
   const handleOrden = (campo) => {
@@ -205,35 +284,80 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
     )
   }
 
-  // ── KPI Card ────────────────────────────────────────────────────
-  const kpiCard = (titulo, valor, sub, color, icono) => (
-    <Card
-      style={{
-        padding: '14px 12px',
-        textAlign: 'center',
-        background: `linear-gradient(135deg, ${color} 0%, ${color}dd 100%)`,
-        color: 'white',
-        boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
-        border: 'none',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        minHeight: '130px'
-      }}
-    >
-      <div style={{ fontSize: '22px', marginBottom: '4px', lineHeight: 1 }}>{icono}</div>
-      <div style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.5px', opacity: 0.95, marginBottom: '6px', lineHeight: 1.2, wordWrap: 'break-word', whiteSpace: 'normal', maxWidth: '100%', textTransform: 'uppercase' }}>
-        {titulo}
-      </div>
-      <div style={{ fontSize: '20px', fontWeight: 900, margin: '4px 0', lineHeight: 1.1, wordWrap: 'break-word', overflowWrap: 'break-word', maxWidth: '100%' }}>
-        {valor}
-      </div>
-      <div style={{ fontSize: '10px', opacity: 0.9, lineHeight: 1.2, wordWrap: 'break-word', whiteSpace: 'normal', maxWidth: '100%' }}>
-        {sub}
-      </div>
-    </Card>
-  )
+  // ── Limpiar filtros ─────────────────────────────────────────────
+  const limpiarTodo = () => {
+    setFiltroPlanta('')
+    setFiltroAsesor('')
+    setFiltroProducto('')
+    setFiltroCliente('')
+    setFiltroEstado('')
+    setFiltroProveedor('')
+    setEstadosActivos([])
+    setKpiActivo('')
+    setBusqueda('')
+    aplicarPreset('hoy')
+  }
+
+  // ── Chips de filtros activos ────────────────────────────────────
+  const chips = []
+  if (preset !== 'hoy' || desde !== hasta) {
+    chips.push({ label: `📅 ${fmtFechaCorta(desde)}${desde !== hasta ? ' → ' + fmtFechaCorta(hasta) : ''}`, color: AZUL, onClear: () => aplicarPreset('hoy') })
+  }
+  if (filtroPlanta) chips.push({ label: `🏭 ${filtroPlanta}`, color: AZUL, onClear: () => setFiltroPlanta('') })
+  if (filtroAsesor) chips.push({ label: `👤 ${filtroAsesor}`, color: AZUL, onClear: () => setFiltroAsesor('') })
+  if (filtroProducto) chips.push({ label: `⛽ ${filtroProducto}`, color: AZUL, onClear: () => setFiltroProducto('') })
+  if (filtroCliente) chips.push({ label: `🏢 ${filtroCliente}`, color: AZUL, onClear: () => setFiltroCliente('') })
+  if (filtroProveedor) chips.push({ label: `📦 ${filtroProveedor}`, color: AZUL, onClear: () => setFiltroProveedor('') })
+  if (filtroEstado) chips.push({ label: `📦 ${filtroEstado}`, color: ESTADO_COLOR[filtroEstado] || GRIS, onClear: () => setFiltroEstado('') })
+  estadosActivos.forEach(e => chips.push({ label: `🎨 ${e}`, color: ESTADO_COLOR[e] || GRIS, onClear: () => toggleEstado(e) }))
+  if (kpiActivo) chips.push({ label: `🔍 ${kpiActivo === 'match' ? '✅ Match' : '❌ Diferente'}`, color: kpiActivo === 'match' ? VERDE : ROJO, onClear: () => setKpiActivo('') })
+  if (busqueda) chips.push({ label: `🔎 "${busqueda}"`, color: GRIS, onClear: () => setBusqueda('') })
+
+  // ── KPI Card interactiva ────────────────────────────────────────
+  const kpiCard = (titulo, valor, sub, color, icono, onClick) => {
+    const activo = kpiActivo === titulo
+    return (
+      <Card
+        onClick={onClick}
+        style={{
+          padding: '14px 12px',
+          textAlign: 'center',
+          background: `linear-gradient(135deg, ${color} 0%, ${color}dd 100%)`,
+          color: 'white',
+          boxShadow: activo ? `0 0 0 3px ${color}, 0 8px 20px rgba(0,0,0,0.25)` : '0 4px 12px rgba(0,0,0,0.15)',
+          border: 'none',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          minHeight: '130px',
+          cursor: onClick ? 'pointer' : 'default',
+          transition: 'all 0.2s',
+          transform: activo ? 'scale(1.03)' : 'scale(1)',
+          position: 'relative'
+        }}
+      >
+        {activo && (
+          <div style={{
+            position: 'absolute', top: '6px', right: '8px',
+            background: 'rgba(255,255,255,0.95)', color: color,
+            borderRadius: '50%', width: '20px', height: '20px',
+            display: 'grid', placeItems: 'center', fontSize: '12px', fontWeight: 900
+          }}>✓</div>
+        )}
+        <div style={{ fontSize: '22px', marginBottom: '4px', lineHeight: 1 }}>{icono}</div>
+        <div style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.5px', opacity: 0.95, marginBottom: '6px', lineHeight: 1.2, wordWrap: 'break-word', whiteSpace: 'normal', maxWidth: '100%', textTransform: 'uppercase' }}>
+          {titulo}
+        </div>
+        <div style={{ fontSize: '20px', fontWeight: 900, margin: '4px 0', lineHeight: 1.1, wordWrap: 'break-word', overflowWrap: 'break-word', maxWidth: '100%' }}>
+          {valor}
+        </div>
+        <div style={{ fontSize: '10px', opacity: 0.9, lineHeight: 1.2, wordWrap: 'break-word', whiteSpace: 'normal', maxWidth: '100%' }}>
+          {sub}
+        </div>
+      </Card>
+    )
+  }
 
   // ── Badges ──────────────────────────────────────────────────────
   const getMatchBadge = (match) => {
@@ -255,18 +379,51 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
     }
   }
 
+  // ── Exportar CSV ────────────────────────────────────────────────
+  const exportarCSV = () => {
+    const headers = esPedidos
+      ? 'Planta,Proveedor,Asesor,Producto,Galonaje,Cliente,Conductor,Placa Ventas,Placa PVO,Match,SCOP,Estado SCOP,Tipo Negocio,Facturador,Fecha Registro'
+      : 'Planta,Proveedor,Asesor,Producto,Galonaje,Cliente,Conductor,Placa Ventas,Placa PVO,Match,SCOP,Estado SCOP,Tipo Negocio,Facturador,Fecha Registro'
+    const csv = [headers,
+      ...filasOrdenadas.map(f => `${f.planta},${f.proveedor || ''},${f.asesor || ''},${f.producto},${f.galonaje},${f.cliente || ''},${f.conductor || ''},${f.placa_ventas || ''},${f.placa_pvo || ''},${f.match_placas},${f.nro_scop || ''},${f.estado_scop || ''},${f.tipo_negocio || ''},${f.facturador || ''},${fmtFecha(f.fecha_registro)}`)
+    ].join('\n')
+    const blob = new Blob(['\ufeff' + csv], { type: 'text/csv' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `${esPedidos ? 'registro_pedidos' : 'ventas_detalle'}_${desde}_${hasta}.csv`
+    a.click()
+    toast.success('CSV exportado')
+  }
+
   if (cargando) {
     return (
-      <div style={{ padding: 40, textAlign: 'center', color: GRIS }}>
+      <div style={{ padding: 40, textAlign: 'center', color: GRIS, minHeight: '100vh', background: GRIS_CLARO }}>
         <div style={{ fontSize: '48px', marginBottom: '16px' }}>{icono}</div>
         <div style={{ fontSize: '16px', fontWeight: 600 }}>Cargando {titulo}…</div>
       </div>
     )
   }
 
+  // ── Columnas de la tabla ────────────────────────────────────────
+  const columnas = [
+    { campo: 'planta', label: 'Planta', align: 'left', width: '9%' },
+    { campo: 'proveedor', label: 'Proveedor', align: 'left', width: '12%' },
+    { campo: 'asesor', label: 'Asesor', align: 'left', width: '11%' },
+    { campo: 'producto', label: 'Producto', align: 'left', width: '12%' },
+    { campo: 'galonaje', label: 'Galonaje', align: 'right', width: '9%' },
+    { campo: 'cliente', label: 'Cliente', align: 'left', width: '15%' },
+    { campo: 'conductor', label: 'Conductor', align: 'left', width: '12%' },
+    { campo: 'placa_ventas', label: 'Placa Ventas', align: 'center', width: '7%' },
+    { campo: 'placa_pvo', label: 'Placa PVO', align: 'center', width: '7%' },
+    { campo: 'match_placas', label: 'Match', align: 'center', width: '7%' },
+    { campo: 'nro_scop', label: 'SCOP', align: 'center', width: '7%' },
+    { campo: 'estado_scop', label: 'Estado', align: 'center', width: '7%' },
+    { campo: 'fecha_registro', label: 'Fecha', align: 'center', width: '9%' }
+  ]
+
   return (
     <div style={{ minHeight: '100vh', backgroundColor: GRIS_CLARO }}>
-      {/* Header */}
+      {/* ═══ HEADER ÚNICO ═══ */}
       <header style={{
         background: `linear-gradient(118deg, #001B5E 0%, ${AZUL} 45%, ${AZUL_MEDIO} 78%, ${CYAN} 100%)`,
         padding: '16px 40px',
@@ -307,10 +464,10 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
         </div>
       </header>
 
-      {/* Layout: Sidebar + Contenido */}
+      {/* ═══ LAYOUT: SIDEBAR + CONTENIDO ═══ */}
       <div style={{ display: 'flex', gap: '16px', padding: '20px 40px', maxWidth: '1800px', margin: '0 auto' }}>
 
-        {/* Sidebar (solo modo pedidos) */}
+        {/* ── Sidebar (solo modo pedidos) ── */}
         {esPedidos && (
           <aside style={{ width: '220px', flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <Card style={{ padding: '12px', border: `2px solid ${AZUL}` }}>
@@ -364,19 +521,52 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
                 ))}
               </div>
             </Card>
+
+            <Boton variante="outline" onClick={limpiarTodo} style={{ fontSize: '11px', padding: '8px' }}>
+              🧹 Limpiar filtros
+            </Boton>
           </aside>
         )}
 
-        {/* Contenido principal */}
+        {/* ── Contenido principal ── */}
         <div style={{ flex: 1, minWidth: 0 }}>
-          {/* Filtros superiores */}
-          <Card style={{ padding: '16px', marginBottom: '16px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px', alignItems: 'end' }}>
-              <div>
-                <label style={{ fontSize: '11px', fontWeight: 700, color: AZUL, display: 'block', marginBottom: '4px', textTransform: 'uppercase' }}>📅 Fecha</label>
-                <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)}
-                  style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '13px' }} />
+          {/* ═══ FILTROS SUPERIORES ═══ */}
+          <Card style={{ padding: '16px', marginBottom: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
+            {/* Slicer de fecha con presets */}
+            <div style={{ marginBottom: '12px' }}>
+              <label style={{ fontSize: '11px', fontWeight: 700, color: AZUL, display: 'block', marginBottom: '6px', textTransform: 'uppercase' }}>
+                📅 Fecha
+              </label>
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                {PRESETS.map(p => (
+                  <button key={p.id} onClick={() => aplicarPreset(p.id)}
+                    style={{
+                      padding: '6px 12px', borderRadius: '16px',
+                      border: `1px solid ${preset === p.id ? AZUL : '#D1D5DB'}`,
+                      background: preset === p.id ? AZUL : 'white',
+                      color: preset === p.id ? 'white' : '#374151',
+                      fontSize: '11px', fontWeight: 700, cursor: 'pointer', transition: 'all 0.2s'
+                    }}>
+                    {p.label}
+                  </button>
+                ))}
+                {preset === 'custom' && (
+                  <>
+                    <input type="date" value={desde} onChange={(e) => setDesde(e.target.value)}
+                      style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #D1D5DB', fontSize: '12px' }} />
+                    <span style={{ color: GRIS, fontSize: '12px' }}>→</span>
+                    <input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)}
+                      style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #D1D5DB', fontSize: '12px' }} />
+                  </>
+                )}
+                <span style={{ marginLeft: 'auto', fontSize: '11px', color: GRIS, fontWeight: 600 }}>
+                  {fmtFechaCorta(desde)} → {fmtFechaCorta(hasta)} · {diasRango} día{diasRango !== 1 ? 's' : ''} · {totalFilas} registros
+                </span>
               </div>
+            </div>
+
+            {/* Filtros adicionales */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px', alignItems: 'end' }}>
               {!esPedidos && (
                 <div>
                   <label style={{ fontSize: '11px', fontWeight: 700, color: AZUL, display: 'block', marginBottom: '4px', textTransform: 'uppercase' }}>🏭 Planta</label>
@@ -433,31 +623,53 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
               </div>
               <div style={{ display: 'flex', gap: '8px' }}>
                 <Boton variante="outline" onClick={cargar} style={{ flex: 1 }}>🔄 Actualizar</Boton>
-                <Boton variante="primary" onClick={() => {
-                  const csv = ['Planta,Proveedor,Asesor,Producto,Galonaje,Cliente,Conductor,Placa Ventas,Placa PVO,Match,SCOP,Estado SCOP,Tipo Negocio,Facturador,Fecha Registro',
-                    ...filasOrdenadas.map(f => `${f.planta},${f.proveedor || ''},${f.asesor || ''},${f.producto},${f.galonaje},${f.cliente || ''},${f.conductor || ''},${f.placa_ventas || ''},${f.placa_pvo || ''},${f.match_placas},${f.nro_scop || ''},${f.estado_scop || ''},${f.tipo_negocio || ''},${f.facturador || ''},${fmtFecha(f.fecha_registro)}`)
-                  ].join('\n')
-                  const blob = new Blob(['\ufeff' + csv], { type: 'text/csv' })
-                  const a = document.createElement('a')
-                  a.href = URL.createObjectURL(blob)
-                  a.download = `${esPedidos ? 'registro_pedidos' : 'ventas_detalle'}_${fecha}.csv`
-                  a.click()
-                  toast.success('CSV exportado')
-                }}>📥 CSV</Boton>
+                <Boton variante="primary" onClick={exportarCSV}>📥 CSV</Boton>
               </div>
             </div>
           </Card>
 
-          {/* Botones de estado (solo modo pedidos) */}
+          {/* ═══ CHIPS DE FILTROS ACTIVOS ═══ */}
+          {chips.length > 0 && (
+            <div style={{
+              display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center',
+              padding: '10px 14px', marginBottom: '12px',
+              background: 'white', borderRadius: '8px', border: '1px solid #E5E7EB',
+              boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
+            }}>
+              <span style={{ fontSize: '11px', fontWeight: 700, color: GRIS }}>Filtros activos:</span>
+              {chips.map((c, i) => (
+                <span key={i} style={{
+                  display: 'inline-flex', alignItems: 'center', gap: '6px',
+                  padding: '4px 10px', borderRadius: '14px',
+                  background: c.color, color: 'white',
+                  fontSize: '11px', fontWeight: 700
+                }}>
+                  {c.label}
+                  <button onClick={c.onClear} style={{
+                    background: 'rgba(255,255,255,0.25)', border: 'none', color: 'white',
+                    borderRadius: '50%', width: '16px', height: '16px', cursor: 'pointer',
+                    fontSize: '10px', lineHeight: 1, display: 'grid', placeItems: 'center'
+                  }}>✕</button>
+                </span>
+              ))}
+              <button onClick={limpiarTodo} style={{
+                marginLeft: 'auto', padding: '4px 10px', borderRadius: '14px',
+                border: '1px solid #D1D5DB', background: 'white', color: GRIS,
+                fontSize: '11px', fontWeight: 700, cursor: 'pointer'
+              }}>🧹 Limpiar todo</button>
+            </div>
+          )}
+
+          {/* ═══ BOTONES DE ESTADO (solo modo pedidos) ═══ */}
           {esPedidos && (
-            <Card style={{ padding: '12px 16px', marginBottom: '16px', border: `2px solid ${AZUL}` }}>
+            <Card style={{ padding: '12px 16px', marginBottom: '12px', border: `2px solid ${AZUL}` }}>
               <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
                 <span style={{ fontSize: '12px', fontWeight: 700, color: AZUL }}>🎨 Estado de pedido:</span>
                 {['SOLICITADA', 'VENDIDA', 'POR DESPACHAR', 'DESPACHADA', 'CERRADA', 'RECHAZADA', 'ANULADA'].map(estado => {
                   const color = ESTADO_COLOR[estado] || GRIS
                   const bg = ESTADO_BG[estado] || '#F3F4F6'
                   const activo = estadosActivos.includes(estado)
-                  const conteo = kpis?.[`estado_${estado.toLowerCase()}`] || 0
+                  const conteo = conteoEstados[estado] || 0
                   return (
                     <button key={estado} onClick={() => toggleEstado(estado)}
                       style={{
@@ -476,17 +688,41 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
             </Card>
           )}
 
-          {/* KPIs */}
+          {/* ═══ TOGGLE TOTAL/PROMEDIO (rango > 1 día) ═══ */}
+          {diasRango > 1 && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '8px', gap: '4px' }}>
+              <span style={{ fontSize: '11px', color: GRIS, fontWeight: 600, alignSelf: 'center', marginRight: '4px' }}>Modo KPIs:</span>
+              {['total', 'promedio'].map(m => (
+                <button key={m} onClick={() => setModoKPI(m)}
+                  style={{
+                    padding: '4px 10px', borderRadius: '12px',
+                    border: `1px solid ${modoKPI === m ? AZUL : '#D1D5DB'}`,
+                    background: modoKPI === m ? AZUL : 'white',
+                    color: modoKPI === m ? 'white' : '#374151',
+                    fontSize: '11px', fontWeight: 700, cursor: 'pointer'
+                  }}>
+                  {m === 'total' ? 'Total' : 'Promedio/día'}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* ═══ KPIs ═══ */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px', marginBottom: '16px' }}>
             {esPedidos ? (
               <>
-                {kpiCard('GALONAJE', fmtGLS(kpis?.galonaje_total || 0), 'gls pedidos', AZUL, '⛽')}
-                {kpiCard('MONTO', fmtMoneda(kpis?.monto_total || 0), 'facturado', VERDE, '💰')}
+                {kpiCard('GALONAJE', fmtGLS(diasRango > 1 && modoKPI === 'promedio' ? (kpis?.galonaje_total || 0) / diasRango : (kpis?.galonaje_total || 0)),
+                  diasRango > 1 && modoKPI === 'promedio' ? 'gls/día' : 'gls pedidos', AZUL, '⛽')}
+                {kpiCard('MONTO', fmtMoneda(diasRango > 1 && modoKPI === 'promedio' ? (kpis?.monto_total || 0) / diasRango : (kpis?.monto_total || 0)),
+                  diasRango > 1 && modoKPI === 'promedio' ? 'S/ día' : 'facturado', VERDE, '💰')}
                 {kpiCard('N° PEDIDOS', kpis?.n_pedidos || 0, `${kpis?.n_asesores || 0} asesores`, CYAN, '📋')}
                 {kpiCard('N° CISTERNAS', kpis?.n_cisternas || 0, 'placas únicas', '#7C3AED', '🚛')}
                 {kpiCard('CLIENTES', kpis?.n_clientes || 0, `ticket ${fmtMoneda(kpis?.ticket_promedio || 0)}`, '#7C3AED', '🏢')}
-                {kpiCard('PLACAS MATCH', `${kpis?.placas_match || 0}`, `${kpis?.placas_match && kpis?.n_pedidos ? Math.round((kpis.placas_match / kpis.n_pedidos) * 100) : 0}% del total`, VERDE, '✅')}
-                {kpiCard('PLACAS DIFF', `${kpis?.placas_diferente || 0}`, `${kpis?.placas_sin_pvo || 0} sin PVO`, ROJO, '❌')}
+                {kpiCard('PLACAS MATCH', `${kpis?.placas_match || 0}`,
+                  `${kpis?.placas_match && kpis?.n_pedidos ? Math.round((kpis.placas_match / kpis.n_pedidos) * 100) : 0}% del total`,
+                  VERDE, '✅', () => setKpiActivo(kpiActivo === 'PLACAS MATCH' ? '' : 'match'))}
+                {kpiCard('PLACAS DIFF', `${kpis?.placas_diferente || 0}`, `${kpis?.placas_sin_pvo || 0} sin PVO`,
+                  ROJO, '❌', () => setKpiActivo(kpiActivo === 'PLACAS DIFF' ? '' : 'diferente'))}
               </>
             ) : (
               <>
@@ -494,13 +730,16 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
                 {kpiCard('MONTO', fmtMoneda(kpis?.monto || 0), 'facturado', VERDE, '💰')}
                 {kpiCard('OPERACIONES', kpis?.operaciones || 0, `${kpis?.asesores || 0} asesores`, CYAN, '📋')}
                 {kpiCard('CLIENTES', kpis?.clientes || 0, `ticket ${fmtMoneda(kpis?.ticket_promedio || 0)}`, '#7C3AED', '🏢')}
-                {kpiCard('PLACAS MATCH', `${kpis?.placas_match || 0}`, `${kpis?.placas_match && kpis?.operaciones ? Math.round((kpis.placas_match / kpis.operaciones) * 100) : 0}% del total`, VERDE, '✅')}
-                {kpiCard('PLACAS DIFF', `${kpis?.placas_diferente || 0}`, `${kpis?.placas_sin_pvo || 0} sin PVO`, ROJO, '❌')}
+                {kpiCard('PLACAS MATCH', `${kpis?.placas_match || 0}`,
+                  `${kpis?.placas_match && kpis?.operaciones ? Math.round((kpis.placas_match / kpis.operaciones) * 100) : 0}% del total`,
+                  VERDE, '✅', () => setKpiActivo(kpiActivo === 'PLACAS MATCH' ? '' : 'match'))}
+                {kpiCard('PLACAS DIFF', `${kpis?.placas_diferente || 0}`, `${kpis?.placas_sin_pvo || 0} sin PVO`,
+                  ROJO, '❌', () => setKpiActivo(kpiActivo === 'PLACAS DIFF' ? '' : 'diferente'))}
               </>
             )}
           </div>
 
-          {/* Gráficos */}
+          {/* ═══ GRÁFICOS ═══ */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '16px', marginBottom: '16px' }}>
             {esPedidos ? (
               <>
@@ -509,12 +748,14 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
                   <ResponsiveContainer width="100%" height={280}>
                     <PieChart>
                       <Pie data={datosEstado} dataKey="galonaje" nameKey="estado" cx="50%" cy="50%" outerRadius={90}
-                        label={({ estado, galonaje }) => `${estado}: ${fmtGLS(galonaje)}`} labelLine={true}>
+                        labelLine={false} label={false}>
                         {datosEstado.map((entry, index) => (
-                          <Cell key={`cell-${index}`} fill={ESTADO_COLOR[entry.estado] || GRIS} />
+                          <Cell key={`cell-${index}`} fill={ESTADO_COLOR[entry.estado] || GRIS}
+                            onClick={() => toggleEstado(entry.estado)}
+                            style={{ cursor: 'pointer' }} />
                         ))}
                       </Pie>
-                      <Tooltip formatter={(v) => fmtGLS(v) + ' gls'} />
+                      <Tooltip formatter={(v, name) => [fmtGLS(v) + ' gls', name]} />
                       <Legend wrapperStyle={{ fontSize: '11px' }} />
                     </PieChart>
                   </ResponsiveContainer>
@@ -527,7 +768,9 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
                       <XAxis dataKey="producto" tick={{ fontSize: 10 }} angle={-20} textAnchor="end" height={60} />
                       <YAxis tick={{ fontSize: 11 }} />
                       <Tooltip formatter={(v) => fmtGLS(v) + ' gls'} />
-                      <Bar dataKey="galonaje" fill={CYAN} radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="galonaje" fill={CYAN} radius={[4, 4, 0, 0]}
+                        onClick={(d) => d && d.producto && setFiltroProducto(d.producto)}
+                        style={{ cursor: 'pointer' }} />
                     </BarChart>
                   </ResponsiveContainer>
                 </Card>
@@ -539,7 +782,9 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
                       <XAxis type="number" tick={{ fontSize: 11 }} />
                       <YAxis type="category" dataKey="planta" tick={{ fontSize: 10 }} width={80} />
                       <Tooltip formatter={(v) => fmtGLS(v) + ' gls'} />
-                      <Bar dataKey="galonaje" fill={AZUL} radius={[0, 4, 4, 0]} />
+                      <Bar dataKey="galonaje" fill={AZUL} radius={[0, 4, 4, 0]}
+                        onClick={(d) => d && d.planta && setFiltroPlanta(d.planta)}
+                        style={{ cursor: 'pointer' }} />
                     </BarChart>
                   </ResponsiveContainer>
                 </Card>
@@ -554,7 +799,9 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
                       <XAxis type="number" tick={{ fontSize: 11 }} />
                       <YAxis type="category" dataKey="planta" tick={{ fontSize: 10 }} width={80} />
                       <Tooltip formatter={(v) => fmtGLS(v) + ' gls'} />
-                      <Bar dataKey="galonaje" fill={AZUL} radius={[0, 4, 4, 0]} />
+                      <Bar dataKey="galonaje" fill={AZUL} radius={[0, 4, 4, 0]}
+                        onClick={(d) => d && d.planta && setFiltroPlanta(d.planta)}
+                        style={{ cursor: 'pointer' }} />
                     </BarChart>
                   </ResponsiveContainer>
                 </Card>
@@ -563,12 +810,14 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
                   <ResponsiveContainer width="100%" height={280}>
                     <PieChart>
                       <Pie data={datosProducto} dataKey="galonaje" nameKey="producto" cx="50%" cy="50%" outerRadius={90}
-                        label={({ producto, porcentaje }) => `${producto}: ${porcentaje}%`} labelLine={true}>
+                        labelLine={false} label={false}>
                         {datosProducto.map((entry, index) => (
-                          <Cell key={`cell-${index}`} fill={COLORES_PASTEL[index % COLORES_PASTEL.length]} />
+                          <Cell key={`cell-${index}`} fill={COLORES_PASTEL[index % COLORES_PASTEL.length]}
+                            onClick={() => entry.producto && setFiltroProducto(entry.producto)}
+                            style={{ cursor: 'pointer' }} />
                         ))}
                       </Pie>
-                      <Tooltip formatter={(v) => fmtGLS(v) + ' gls'} />
+                      <Tooltip formatter={(v, name) => [fmtGLS(v) + ' gls', name]} />
                       <Legend wrapperStyle={{ fontSize: '11px' }} />
                     </PieChart>
                   </ResponsiveContainer>
@@ -581,7 +830,9 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
                       <XAxis dataKey="asesor" tick={{ fontSize: 10 }} angle={-20} textAnchor="end" height={60} />
                       <YAxis tick={{ fontSize: 11 }} />
                       <Tooltip formatter={(v) => fmtGLS(v) + ' gls'} />
-                      <Bar dataKey="galonaje" fill={VERDE} radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="galonaje" fill={VERDE} radius={[4, 4, 0, 0]}
+                        onClick={(d) => d && d.asesor && setFiltroAsesor(d.asesor)}
+                        style={{ cursor: 'pointer' }} />
                     </BarChart>
                   </ResponsiveContainer>
                 </Card>
@@ -589,12 +840,12 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
             )}
           </div>
 
-          {/* Tabla detalle */}
+          {/* ═══ TABLA DETALLE ═══ */}
           <Card style={{ padding: 0, overflow: 'hidden', marginBottom: '20px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
             <div style={{ padding: '12px 20px', background: `linear-gradient(90deg, ${AZUL} 0%, ${AZUL_MEDIO} 100%)`, color: 'white', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 800 }}>📋 Detalle - {esPedidos ? 'Registro de Pedidos' : 'Operaciones'}</h4>
+              <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 800 }}>{tituloTabla}</h4>
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '12px' }}>
-                <span>{totalFilas} registros · Página {pagina} de {totalPaginas || 1}</span>
+                <span>{totalFilas} registros · Página {pagina} de {totalPaginas}</span>
                 <select value={filasPorPagina} onChange={(e) => { setFilasPorPagina(Number(e.target.value)); setPagina(1) }}
                   style={{ padding: '4px 8px', borderRadius: '4px', border: '1px solid rgba(255,255,255,0.3)', background: 'rgba(255,255,255,0.15)', color: 'white', fontSize: '12px' }}>
                   <option value={25}>25 / página</option>
@@ -605,24 +856,10 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
             </div>
 
             <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px', tableLayout: 'fixed', minWidth: '1400px' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px', tableLayout: 'fixed' }}>
                 <thead style={{ background: '#F8FAFC', borderBottom: '2px solid #E5E7EB', position: 'sticky', top: 0, zIndex: 10 }}>
                   <tr>
-                    {[
-                      { campo: 'planta', label: 'Planta', align: 'left', width: '9%' },
-                      { campo: 'proveedor', label: 'Proveedor', align: 'left', width: '12%' },
-                      { campo: 'asesor', label: 'Asesor', align: 'left', width: '11%' },
-                      { campo: 'producto', label: 'Producto', align: 'left', width: '12%' },
-                      { campo: 'galonaje', label: 'Galonaje', align: 'right', width: '9%' },
-                      { campo: 'cliente', label: 'Cliente', align: 'left', width: '15%' },
-                      { campo: 'conductor', label: 'Conductor', align: 'left', width: '12%' },
-                      { campo: 'placa_ventas', label: 'Placa Ventas', align: 'center', width: '7%' },
-                      { campo: 'placa_pvo', label: 'Placa PVO', align: 'center', width: '7%' },
-                      { campo: 'match_placas', label: 'Match', align: 'center', width: '7%' },
-                      { campo: 'nro_scop', label: 'SCOP', align: 'center', width: '7%' },
-                      { campo: 'estado_scop', label: 'Estado', align: 'center', width: '7%' },
-                      { campo: 'fecha_registro', label: 'Fecha', align: 'center', width: '9%' }
-                    ].map((col) => (
+                    {columnas.map((col) => (
                       <th key={col.campo} onClick={() => handleOrden(col.campo)}
                         style={{ padding: '10px 6px', textAlign: col.align, fontSize: '10px', fontWeight: 800, color: AZUL, textTransform: 'uppercase', letterSpacing: '0.5px', cursor: 'pointer', width: col.width, userSelect: 'none', borderRight: '1px solid #E5E7EB' }}>
                         {col.label}{getIconoOrden(col.campo)}
@@ -632,7 +869,7 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
                 </thead>
                 <tbody>
                   {filasPaginadas.length === 0 ? (
-                    <tr><td colSpan={13} style={{ padding: '40px', textAlign: 'center', color: GRIS }}>Sin registros para los filtros seleccionados</td></tr>
+                    <tr><td colSpan={columnas.length} style={{ padding: '40px', textAlign: 'center', color: GRIS }}>Sin registros para los filtros seleccionados</td></tr>
                   ) : (
                     filasPaginadas.map((f, i) => {
                       const matchBadge = getMatchBadge(f.match_placas)
@@ -674,6 +911,18 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
                     })
                   )}
                 </tbody>
+                {/* Fila de totales */}
+                {filasPaginadas.length > 0 && (
+                  <tfoot>
+                    <tr style={{ background: AZUL, color: 'white', fontWeight: 800 }}>
+                      <td colSpan={4} style={{ padding: '10px 6px', textAlign: 'right' }}>TOTAL</td>
+                      <td style={{ padding: '10px 6px', textAlign: 'right' }}>{fmtGLS(filasPaginadas.reduce((a, f) => a + Number(f.galonaje || 0), 0))}</td>
+                      <td colSpan={8} style={{ padding: '10px 6px', fontSize: '10px' }}>
+                        {filasPaginadas.length} filas · {new Set(filasPaginadas.map(f => f.cliente).filter(Boolean)).size} clientes · {new Set(filasPaginadas.map(f => f.placa_ventas).filter(Boolean)).size} cisternas
+                      </td>
+                    </tr>
+                  </tfoot>
+                )}
               </table>
             </div>
 
