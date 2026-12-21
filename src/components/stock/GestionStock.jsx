@@ -10,8 +10,10 @@ import ReasignarCuota from './ReasignarCuota'
 import HistorialCuotas from './HistorialCuotas'
 import ConsultaRegistros from './ConsultaRegistros'
 import DashboardVentas from './DashboardVentas'
-import DashboardCuotas from './DashboardCuotas'
 import DashboardControlStock from './DashboardControlStock'
+// ⚠️ DashboardCuotas eliminado del menú (Opción B).
+//    El archivo DashboardCuotas.jsx + VistaPorAsesor.jsx + VistaPorTerminal.jsx
+//    quedan huérfanos: puedes borrarlos cuando confirmes que nada más los usa.
 
 const AZUL_PROFUNDO = '#001B5E'
 const AZUL_CORPORATIVO = '#0033A0'
@@ -183,7 +185,7 @@ export default function GestionStock({ setPantalla, rol, permisos = [] }) {
               <h3 style={{ color: AZUL_CORPORATIVO, marginBottom: '10px', fontSize: '18px' }}>Historial</h3>
               <p style={{ color: 'var(--text-light)', fontSize: '13px' }}>Consulta el historial de movimientos.</p>
             </div>
-            {/* 🆕 UNIFICADO: Dashboard de Ventas y Pedidos (modo="pedidos") */}
+            {/* 📋 Dashboard de Ventas y Pedidos (modo="pedidos") */}
             {puedeDashboard && (
               <div onClick={() => setVista('dashboard_ventas')} {...propsTarjeta('dashboard_ventas')}>
                 <div style={{ fontSize: '50px', marginBottom: '15px' }}>📋</div>
@@ -191,13 +193,7 @@ export default function GestionStock({ setPantalla, rol, permisos = [] }) {
                 <p style={{ color: 'var(--text-light)', fontSize: '13px' }}>KPIs, estados SCOP, match de placas y detalle operativo.</p>
               </div>
             )}
-            {puedeDashboard && (
-              <div onClick={() => setVista('dashboard_cuotas')} {...propsTarjeta('dashboard_cuotas')}>
-                <div style={{ fontSize: '50px', marginBottom: '15px' }}>📈</div>
-                <h3 style={{ color: AZUL_CORPORATIVO, marginBottom: '10px', fontSize: '18px' }}>Cuotas vs. Ventas</h3>
-                <p style={{ color: 'var(--text-light)', fontSize: '13px' }}>Control de stock, proyección PVO y semáforo de riesgo.</p>
-              </div>
-            )}
+            {/* 📦 Control General de Stock (KPIs interactivos + slicer) */}
             {puedeDashboard && (
               <div onClick={() => setVista('control_stock')} {...propsTarjeta('control_stock')}>
                 <div style={{ fontSize: '50px', marginBottom: '15px' }}>📦</div>
@@ -227,7 +223,6 @@ export default function GestionStock({ setPantalla, rol, permisos = [] }) {
 
   // ✅ Dashboards con header propio (NO usar contenedor → evita banner duplicado)
   if (vista === 'dashboard_ventas') return <DashboardVentas modo="pedidos" onVolver={() => setVista('menu')} rol={rol} permisos={permisos} />
-  if (vista === 'dashboard_cuotas') return <DashboardCuotas onVolver={() => setVista('menu')} rol={rol} permisos={permisos} />
   if (vista === 'control_stock') return <DashboardControlStock onVolver={() => setVista('menu')} rol={rol} permisos={permisos} />
 
   return null

@@ -1,5 +1,5 @@
 // src/components/stock/DashboardControlStock.jsx
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import { supabase } from '../../supabase'
 import toast from 'react-hot-toast'
 import {
@@ -18,17 +18,60 @@ const AMARILLO = '#D97706'
 const GRIS = '#6b7280'
 const GRIS_CLARO = '#F1F5F9'
 
+// ── Presets del Slicer de fecha ───────────────────────────────────
+const PRESETS_STOCK = [
+  { id: 'mes', label: '📅 Mes actual' },
+  { id: 'mes_pasado', label: 'Mes pasado' },
+  { id: 'trimestre', label: 'Trimestre' },
+  { id: 'anio', label: 'Año' },
+  { id: 'custom', label: 'Personalizado' },
+]
+
+const getRangoPreset = (id) => {
+  const hoy = new Date()
+  const y = hoy.getFullYear()
+  const m = hoy.getMonth()
+  let desde = hoy, hasta = hoy
+  switch (id) {
+    case 'mes':
+      desde = new Date(y, m, 1)
+      hasta = hoy
+      break
+    case 'mes_pasado':
+      desde = new Date(y, m - 1, 1)
+      hasta = new Date(y, m, 0)
+      break
+    case 'trimestre':
+      desde = new Date(y, Math.floor(m / 3) * 3, 1)
+      hasta = hoy
+      break
+    case 'anio':
+      desde = new Date(y, 0, 1)
+      hasta = hoy
+      break
+    default:
+      break
+  }
+  return { desde: desde.toISOString().slice(0, 10), hasta: hasta.toISOString().slice(0, 10) }
+}
+
 const fmtFecha = (d) => {
   if (!d) return '—'
   const [y, m, dd] = String(d).slice(0, 10).split('-')
   return `${dd}/${m}/${y}`
 }
 
-const barColor = (p) => {
-  if (p >= 80) return VERDE
-  if (p >= 40) return AMARILLO
-  return ROJO
+const fmtFechaCorta = (d) => {
+  if (!d) return '—'
+  const [y, m, dd] = String(d).slice(0, 10).split('-')
+  return `${dd}/${m}/${y.slice(2)}`
 }
+
+// ── Semáforo unificado (umbrales 80 / 40) ─────────────────────────
+const barColor = (p) => (p >= 80 ? VERDE : p >= 40 ? AMARILLO : ROJO)
+const semforoEstado = (p) => (p >= 80 ? 'ok' : p >= 40 ? 'atencion' : 'riesgo')
+const SEMAFORO_LABEL = { ok: '✅ OK (≥80%)', atencion: '⚠️ Atención (40-79%)', riesgo: '🔴 Riesgo (<40%)' }
+const SEMAFORO_COLOR = { ok: VERDE, atencion: AMARILLO, riesgo: ROJO }
 
 export default function DashboardControlStock({ rol, permisos, onVolver }) {
   const [filas, setFilas] = useState([])
@@ -37,12 +80,31 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
   const [expandidos, setExpandidos] = useState({})
   const [ultimaActualizacion, setUltimaActualizacion] = useState(null)
 
-  const hoy = new Date().toISOString().slice(0, 10)
-  const [desde, setDesde] = useState(hoy.slice(0, 8) + '01')
-  const [hasta, setHasta] = useState(hoy)
+  // ── Slicer de fecha ──
+  const inicial = getRangoPreset('mes')
+  const [preset, setPreset] = useState('mes')
+  const [desde, setDesde] = useState(inicial.desde)
+  const [hasta, setHasta] = useState(inicial.hasta)
+
+  // ── Filtros clásicos ──
   const [filtroTerminal, setFiltroTerminal] = useState('')
   const [filtroProveedor, setFiltroProveedor] = useState('')
   const [filtroProducto, setFiltroProducto] = useState('')
+
+  // ── KPIs interactivos ──
+  // kpiOrden: 'cuota' | 'venta' | ''  (ordena la tabla)
+  // kpiFiltro: '' | 'stock_neg' | 'sem:riesgo' | 'sem:atencion' | 'sem:ok'
+  const [kpiOrden, setKpiOrden] = useState('')
+  const [kpiFiltro, setKpiFiltro] = useState('')
+
+  const aplicarPreset = (id) => {
+    setPreset(id)
+    if (id !== 'custom') {
+      const r = getRangoPreset(id)
+      setDesde(r.desde)
+      setHasta(r.hasta)
+    }
+  }
 
   const cargar = useCallback(async () => {
     setCargando(true)
@@ -74,44 +136,88 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
     }
   }, [desde, hasta, filtroTerminal, filtroProveedor, filtroProducto])
 
-  useEffect(() => {
-    cargar()
-  }, [cargar])
+  useEffect(() => { cargar() }, [cargar])
 
-  // Agrupar jerárquico: Terminal → Proveedor → Producto
+  // ── Filtro aplicado por KPI (sobre las filas ya cargadas) ───────
+  const filasFiltradas = useMemo(() => {
+    let r = filas
+    if (kpiFiltro === 'stock_neg') r = r.filter((f) => Number(f.stock_final || 0) < 0)
+    if (kpiFiltro.startsWith('sem:')) {
+      const estado = kpiFiltro.slice(4)
+      r = r.filter((f) => {
+        const c = Number(f.cuota_total || 0)
+        const v = Number(f.ventas_totales || 0)
+        const pct = c > 0 ? (v / c) * 100 : 0
+        return semforoEstado(pct) === estado
+      })
+    }
+    return r
+  }, [filas, kpiFiltro])
+
+  // ── Ordenamiento aplicado por KPI ───────────────────────────────
+  const filasOrdenadas = useMemo(() => {
+    if (!kpiOrden) return filasFiltradas
+    const campo = kpiOrden === 'cuota' ? 'cuota_total' : 'ventas_totales'
+    return [...filasFiltradas].sort((a, b) => Number(b[campo] || 0) - Number(a[campo] || 0))
+  }, [filasFiltradas, kpiOrden])
+
+  // ── Alerta de stock negativo (desde las filas, no desde kpis) ───
+  const filasNegativas = useMemo(
+    () => filas.filter((f) => Number(f.stock_final || 0) < 0),
+    [filas]
+  )
+  const totalNegativo = filasNegativas.reduce((a, f) => a + Math.abs(Number(f.stock_final || 0)), 0)
+
+  // ── Chips de filtros activos ────────────────────────────────────
+  const chips = []
+  if (preset !== 'mes') {
+    chips.push({ label: `📅 ${fmtFechaCorta(desde)} → ${fmtFechaCorta(hasta)}`, color: AZUL, onClear: () => aplicarPreset('mes') })
+  }
+  if (filtroTerminal) chips.push({ label: `🏭 ${filtroTerminal}`, color: AZUL, onClear: () => setFiltroTerminal('') })
+  if (filtroProveedor) chips.push({ label: `🏢 ${filtroProveedor}`, color: AZUL, onClear: () => setFiltroProveedor('') })
+  if (filtroProducto) chips.push({ label: `⛽ ${filtroProducto}`, color: AZUL, onClear: () => setFiltroProducto('') })
+  if (kpiFiltro === 'stock_neg') chips.push({ label: '🔻 Solo stock final negativo', color: ROJO, onClear: () => setKpiFiltro('') })
+  if (kpiFiltro.startsWith('sem:')) chips.push({ label: `🚦 ${SEMAFORO_LABEL[kpiFiltro.slice(4)]}`, color: SEMAFORO_COLOR[kpiFiltro.slice(4)], onClear: () => setKpiFiltro('') })
+  if (kpiOrden) chips.push({ label: `↕ Orden: ${kpiOrden === 'cuota' ? 'Cuota' : 'Venta'} ↓`, color: GRIS, onClear: () => setKpiOrden('') })
+
+  const limpiarTodo = () => {
+    setFiltroTerminal('')
+    setFiltroProveedor('')
+    setFiltroProducto('')
+    setKpiFiltro('')
+    setKpiOrden('')
+    aplicarPreset('mes')
+  }
+
+  // ── Jerarquía Terminal → Proveedor → Producto ───────────────────
   const jerarquia = {}
-  filas.forEach((f) => {
+  filasOrdenadas.forEach((f) => {
     if (!jerarquia[f.terminal]) {
-      jerarquia[f.terminal] = {
-        total: { cuota: 0, venta: 0, stock: 0, pvo: 0, final: 0 },
-        proveedores: {}
-      }
+      jerarquia[f.terminal] = { total: { cuota: 0, venta: 0, stock: 0, pvo: 0, final: 0 }, proveedores: {} }
     }
     if (!jerarquia[f.terminal].proveedores[f.proveedor]) {
-      jerarquia[f.terminal].proveedores[f.proveedor] = {
-        total: { cuota: 0, venta: 0, stock: 0, pvo: 0, final: 0 },
-        productos: []
-      }
+      jerarquia[f.terminal].proveedores[f.proveedor] = { total: { cuota: 0, venta: 0, stock: 0, pvo: 0, final: 0 }, productos: [] }
     }
     jerarquia[f.terminal].proveedores[f.proveedor].productos.push(f)
-    jerarquia[f.terminal].proveedores[f.proveedor].total.cuota += Number(f.cuota_total || 0)
-    jerarquia[f.terminal].proveedores[f.proveedor].total.venta += Number(f.ventas_totales || 0)
-    jerarquia[f.terminal].proveedores[f.proveedor].total.stock += Number(f.stock_disponible || 0)
-    jerarquia[f.terminal].proveedores[f.proveedor].total.pvo += Number(f.galonaje_pvo || 0)
-    jerarquia[f.terminal].proveedores[f.proveedor].total.final += Number(f.stock_final || 0)
-    jerarquia[f.terminal].total.cuota += Number(f.cuota_total || 0)
-    jerarquia[f.terminal].total.venta += Number(f.ventas_totales || 0)
-    jerarquia[f.terminal].total.stock += Number(f.stock_disponible || 0)
-    jerarquia[f.terminal].total.pvo += Number(f.galonaje_pvo || 0)
-    jerarquia[f.terminal].total.final += Number(f.stock_final || 0)
+    const pr = jerarquia[f.terminal].proveedores[f.proveedor].total
+    const te = jerarquia[f.terminal].total
+    pr.cuota += Number(f.cuota_total || 0)
+    pr.venta += Number(f.ventas_totales || 0)
+    pr.stock += Number(f.stock_disponible || 0)
+    pr.pvo += Number(f.galonaje_pvo || 0)
+    pr.final += Number(f.stock_final || 0)
+    te.cuota += Number(f.cuota_total || 0)
+    te.venta += Number(f.ventas_totales || 0)
+    te.stock += Number(f.stock_disponible || 0)
+    te.pvo += Number(f.galonaje_pvo || 0)
+    te.final += Number(f.stock_final || 0)
   })
 
-  const toggle = (key) =>
-    setExpandidos((prev) => ({ ...prev, [key]: !prev[key] }))
+  const toggle = (key) => setExpandidos((prev) => ({ ...prev, [key]: !prev[key] }))
 
-  // Gráfico avance por producto
+  // ── Gráfico avance por producto ─────────────────────────────────
   const porProd = {}
-  filas.forEach((f) => {
+  filasFiltradas.forEach((f) => {
     porProd[f.producto] = porProd[f.producto] || { producto: f.producto, venta: 0, saldo: 0 }
     porProd[f.producto].venta += Number(f.ventas_totales || 0)
     porProd[f.producto].saldo += Number(f.stock_disponible || 0)
@@ -125,25 +231,40 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
     }
   })
 
-  const kpiCard = (t, v, sub, color, icono) => (
+  // ── KPI Card interactiva ────────────────────────────────────────
+  const kpiCard = (t, v, sub, color, icono, onClick, activo) => (
     <Card
+      onClick={onClick}
       style={{
         padding: '20px',
         textAlign: 'center',
         background: `linear-gradient(135deg, ${color} 0%, ${color}dd 100%)`,
         color: 'white',
-        boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+        boxShadow: activo ? `0 0 0 3px ${color}, 0 8px 20px rgba(0,0,0,0.25)` : '0 4px 12px rgba(0,0,0,0.15)',
         border: 'none',
-        transition: 'transform 0.2s',
-        cursor: 'default'
+        transition: 'all 0.2s',
+        cursor: onClick ? 'pointer' : 'default',
+        transform: activo ? 'scale(1.03)' : 'scale(1)',
+        position: 'relative'
       }}
     >
+      {activo && (
+        <div style={{
+          position: 'absolute', top: '8px', right: '10px',
+          background: 'rgba(255,255,255,0.95)', color: color,
+          borderRadius: '50%', width: '22px', height: '22px',
+          display: 'grid', placeItems: 'center', fontSize: '13px', fontWeight: 900
+        }}>✓</div>
+      )}
       <div style={{ fontSize: '32px', marginBottom: '8px' }}>{icono}</div>
-      <div style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '1px', opacity: 0.9, marginBottom: '8px' }}>
-        {t}
-      </div>
+      <div style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '1px', opacity: 0.9, marginBottom: '8px' }}>{t}</div>
       <div style={{ fontSize: '28px', fontWeight: 900, margin: '8px 0' }}>{v}</div>
       <div style={{ fontSize: '11px', opacity: 0.85 }}>{sub}</div>
+      {onClick && (
+        <div style={{ fontSize: '9px', opacity: 0.7, marginTop: '6px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+          {activo ? 'Clic para desactivar' : 'Clic para interactuar'}
+        </div>
+      )}
     </Card>
   )
 
@@ -158,64 +279,25 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
 
   return (
     <div style={{ minHeight: '100vh', backgroundColor: GRIS_CLARO }}>
-      {/* Header corporativo */}
-      <header
-        style={{
-          background: `linear-gradient(118deg, ${AZUL_PROF} 0%, ${AZUL} 45%, ${AZUL_MEDIO} 78%, ${CYAN} 100%)`,
-          padding: '20px 40px',
-          boxShadow: '0 4px 12px rgba(0,27,94,0.3)',
-          borderBottom: `3px solid ${CYAN}`
-        }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            maxWidth: '1400px',
-            margin: '0 auto'
-          }}
-        >
+      {/* ═══ Header corporativo ═══ */}
+      <header style={{
+        background: `linear-gradient(118deg, ${AZUL_PROF} 0%, ${AZUL} 45%, ${AZUL_MEDIO} 78%, ${CYAN} 100%)`,
+        padding: '20px 40px',
+        boxShadow: '0 4px 12px rgba(0,27,94,0.3)',
+        borderBottom: `3px solid ${CYAN}`
+      }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', maxWidth: '1400px', margin: '0 auto' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-            <button
-              onClick={onVolver}
-              style={{
-                background: 'rgba(255,255,255,0.15)',
-                border: '1px solid rgba(255,255,255,0.3)',
-                color: 'white',
-                padding: '8px 16px',
-                borderRadius: '6px',
-                cursor: 'pointer',
-                fontSize: '13px',
-                fontWeight: 600
-              }}
-            >
-              ← Volver al Menú
-            </button>
-            <div
-              style={{
-                width: '48px',
-                height: '48px',
-                display: 'grid',
-                placeItems: 'center',
-                fontSize: '24px',
-                borderRadius: '12px',
-                background: 'rgba(255,255,255,0.2)',
-                border: '1px solid rgba(255,255,255,0.3)'
-              }}
-            >
-              📦
-            </div>
+            <button onClick={onVolver} style={{
+              background: 'rgba(255,255,255,0.15)', border: '1px solid rgba(255,255,255,0.3)',
+              color: 'white', padding: '8px 16px', borderRadius: '6px', cursor: 'pointer', fontSize: '13px', fontWeight: 600
+            }}>← Volver al Menú</button>
+            <div style={{
+              width: '48px', height: '48px', display: 'grid', placeItems: 'center', fontSize: '24px',
+              borderRadius: '12px', background: 'rgba(255,255,255,0.2)', border: '1px solid rgba(255,255,255,0.3)'
+            }}>📦</div>
             <div>
-              <h1
-                style={{
-                  margin: 0,
-                  color: 'white',
-                  fontSize: '24px',
-                  fontWeight: 900,
-                  letterSpacing: '0.5px'
-                }}
-              >
+              <h1 style={{ margin: 0, color: 'white', fontSize: '24px', fontWeight: 900, letterSpacing: '0.5px' }}>
                 CONTROL GENERAL DE STOCK
               </h1>
               <div style={{ color: 'rgba(255,255,255,0.8)', fontSize: '12px', marginTop: '4px' }}>
@@ -224,490 +306,266 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span
-              style={{
-                width: '10px',
-                height: '10px',
-                borderRadius: '50%',
-                background: '#10B981',
-                boxShadow: '0 0 8px rgba(16,185,129,0.6)',
-                animation: 'pulse 2s infinite'
-              }}
-            />
+            <span style={{
+              width: '10px', height: '10px', borderRadius: '50%', background: '#10B981',
+              boxShadow: '0 0 8px rgba(16,185,129,0.6)', animation: 'pulse 2s infinite'
+            }} />
             <span style={{ color: 'white', fontSize: '12px', fontWeight: 600 }}>En vivo</span>
           </div>
         </div>
       </header>
 
       <div style={{ maxWidth: '1400px', margin: '0 auto', padding: '24px 40px' }}>
-        {/* Filtros */}
-        <Card
-          style={{
-            padding: '20px',
-            marginBottom: '24px',
-            boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
-            border: '1px solid #E5E7EB'
-          }}
-        >
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-              gap: '16px',
-              alignItems: 'end'
-            }}
-          >
-            <div>
-              <label
-                style={{
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  color: AZUL,
-                  display: 'block',
-                  marginBottom: '6px',
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.5px'
-                }}
-              >
-                📅 Desde
-              </label>
-              <input
-                type="date"
-                value={desde}
-                onChange={(e) => setDesde(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '10px',
-                  borderRadius: '8px',
-                  border: '1px solid #D1D5DB',
-                  fontSize: '13px'
-                }}
-              />
+        {/* ═══ FILTROS: SLICER DE FECHA + CLÁSICOS ═══ */}
+        <Card style={{ padding: '20px', marginBottom: '20px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
+          {/* Slicer de fecha */}
+          <div style={{ marginBottom: '16px' }}>
+            <label style={{ fontSize: '11px', fontWeight: 700, color: AZUL, display: 'block', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+              📅 Periodo (cuota vigente)
+            </label>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+              {PRESETS_STOCK.map((p) => (
+                <button key={p.id} onClick={() => aplicarPreset(p.id)}
+                  style={{
+                    padding: '7px 14px', borderRadius: '18px',
+                    border: `1px solid ${preset === p.id ? AZUL : '#D1D5DB'}`,
+                    background: preset === p.id ? AZUL : 'white',
+                    color: preset === p.id ? 'white' : '#374151',
+                    fontSize: '12px', fontWeight: 700, cursor: 'pointer', transition: 'all 0.2s'
+                  }}>
+                  {p.label}
+                </button>
+              ))}
+              {preset === 'custom' && (
+                <>
+                  <input type="date" value={desde} onChange={(e) => { setDesde(e.target.value); setPreset('custom') }}
+                    style={{ padding: '7px 10px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '13px' }} />
+                  <span style={{ color: GRIS, fontSize: '13px' }}>→</span>
+                  <input type="date" value={hasta} onChange={(e) => { setHasta(e.target.value); setPreset('custom') }}
+                    style={{ padding: '7px 10px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '13px' }} />
+                </>
+              )}
+              <span style={{ marginLeft: 'auto', fontSize: '11px', color: GRIS, fontWeight: 600 }}>
+                {fmtFechaCorta(desde)} → {fmtFechaCorta(hasta)} · {filas.length} registros
+              </span>
             </div>
+          </div>
+
+          {/* Filtros clásicos */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '16px', alignItems: 'end' }}>
             <div>
-              <label
-                style={{
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  color: AZUL,
-                  display: 'block',
-                  marginBottom: '6px',
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.5px'
-                }}
-              >
-                📅 Hasta
-              </label>
-              <input
-                type="date"
-                value={hasta}
-                onChange={(e) => setHasta(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '10px',
-                  borderRadius: '8px',
-                  border: '1px solid #D1D5DB',
-                  fontSize: '13px'
-                }}
-              />
-            </div>
-            <div>
-              <label
-                style={{
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  color: AZUL,
-                  display: 'block',
-                  marginBottom: '6px',
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.5px'
-                }}
-              >
-                🏭 Terminal
-              </label>
-              <select
-                value={filtroTerminal}
-                onChange={(e) => setFiltroTerminal(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '10px',
-                  borderRadius: '8px',
-                  border: '1px solid #D1D5DB',
-                  fontSize: '13px'
-                }}
-              >
+              <label style={{ fontSize: '11px', fontWeight: 700, color: AZUL, display: 'block', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>🏭 Terminal</label>
+              <select value={filtroTerminal} onChange={(e) => setFiltroTerminal(e.target.value)}
+                style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '13px' }}>
                 <option value="">Todas</option>
-                {[...new Set(filas.map((f) => f.terminal_codigo))].map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
+                {[...new Set(filas.map((f) => f.terminal_codigo).filter(Boolean))].sort().map((t) => (
+                  <option key={t} value={t}>{t}</option>
                 ))}
               </select>
             </div>
             <div>
-              <label
-                style={{
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  color: AZUL,
-                  display: 'block',
-                  marginBottom: '6px',
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.5px'
-                }}
-              >
-                🏢 Proveedor
-              </label>
-              <select
-                value={filtroProveedor}
-                onChange={(e) => setFiltroProveedor(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '10px',
-                  borderRadius: '8px',
-                  border: '1px solid #D1D5DB',
-                  fontSize: '13px'
-                }}
-              >
+              <label style={{ fontSize: '11px', fontWeight: 700, color: AZUL, display: 'block', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>🏢 Proveedor</label>
+              <select value={filtroProveedor} onChange={(e) => setFiltroProveedor(e.target.value)}
+                style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '13px' }}>
                 <option value="">Todos</option>
-                {[...new Set(filas.map((f) => f.proveedor))].map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
+                {[...new Set(filas.map((f) => f.proveedor).filter(Boolean))].sort().map((p) => (
+                  <option key={p} value={p}>{p}</option>
                 ))}
               </select>
             </div>
             <div>
-              <label
-                style={{
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  color: AZUL,
-                  display: 'block',
-                  marginBottom: '6px',
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.5px'
-                }}
-              >
-                ⛽ Producto
-              </label>
-              <select
-                value={filtroProducto}
-                onChange={(e) => setFiltroProducto(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '10px',
-                  borderRadius: '8px',
-                  border: '1px solid #D1D5DB',
-                  fontSize: '13px'
-                }}
-              >
+              <label style={{ fontSize: '11px', fontWeight: 700, color: AZUL, display: 'block', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>⛽ Producto</label>
+              <select value={filtroProducto} onChange={(e) => setFiltroProducto(e.target.value)}
+                style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '13px' }}>
                 <option value="">Todos</option>
                 <option value="DIESEL">DIESEL</option>
-                <option value="REGULAR">GASOLINA REGULAR</option>
-                <option value="PREMIUM">GASOLINA PREMIUM</option>
+                <option value="REGULAR">GASOLINA/GASOHOL REGULAR</option>
+                <option value="PREMIUM">GASOLINA/GASOHOL PREMIUM</option>
               </select>
             </div>
             <div style={{ display: 'flex', gap: '8px' }}>
-              <Boton variante="outline" onClick={cargar} style={{ flex: 1 }}>
-                🔄 Actualizar
-              </Boton>
-              <Boton
-                variante="primary"
-                onClick={() => {
-                  const csv = [
-                    'Terminal,Proveedor,Producto,Cuota,Ventas,Stock,PVO,StockFinal',
-                    ...filas.map(
-                      (f) =>
-                        `${f.terminal},${f.proveedor},${f.producto},${f.cuota_total},${f.ventas_totales},${f.stock_disponible},${f.galonaje_pvo},${f.stock_final}`
-                    )
-                  ].join('\n')
-                  const blob = new Blob(['\ufeff' + csv], { type: 'text/csv' })
-                  const a = document.createElement('a')
-                  a.href = URL.createObjectURL(blob)
-                  a.download = `control_stock_${desde}_${hasta}.csv`
-                  a.click()
-                  toast.success('CSV exportado')
-                }}
-              >
-                📥 CSV
-              </Boton>
+              <Boton variante="outline" onClick={cargar} style={{ flex: 1 }}>🔄 Actualizar</Boton>
+              <Boton variante="primary" onClick={() => {
+                const csv = [
+                  'Terminal,Proveedor,Producto,Cuota,Ventas,Stock,PVO,StockFinal',
+                  ...filasOrdenadas.map((f) =>
+                    `${f.terminal},${f.proveedor},${f.producto},${f.cuota_total},${f.ventas_totales},${f.stock_disponible},${f.galonaje_pvo},${f.stock_final}`)
+                ].join('\n')
+                const blob = new Blob(['\ufeff' + csv], { type: 'text/csv' })
+                const a = document.createElement('a')
+                a.href = URL.createObjectURL(blob)
+                a.download = `control_stock_${desde}_${hasta}.csv`
+                a.click()
+                toast.success('CSV exportado (vista filtrada)')
+              }}>📥 CSV</Boton>
             </div>
           </div>
         </Card>
 
-        {/* KPIs */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-            gap: '16px',
-            marginBottom: '24px'
-          }}
-        >
-          {kpiCard(
-            'CUOTA TOTAL',
-            fmtGLS(kpis?.cuota_total || 0),
-            `${kpis?.terminales || 0} terminales`,
-            AZUL,
-            '📊'
-          )}
-          {kpiCard('VENTA TOTAL', fmtGLS(kpis?.venta_total || 0), 'facturado', VERDE, '💰')}
-          {kpiCard('STOCK RESTANTE', fmtGLS(kpis?.stock_restante || 0), 'disponible', CYAN, '📦')}
-          {kpiCard(
-            '% AVANCE',
-            (kpis?.pct_avance || 0) + '%',
-            `${kpis?.riesgo_agotamiento || 0} en riesgo`,
-            barColor(kpis?.pct_avance || 0),
-            '📈'
-          )}
+        {/* ═══ CHIPS DE FILTROS ACTIVOS ═══ */}
+        {chips.length > 0 && (
+          <div style={{
+            display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center',
+            padding: '10px 14px', marginBottom: '16px', background: 'white',
+            borderRadius: '8px', border: '1px solid #E5E7EB', boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
+          }}>
+            <span style={{ fontSize: '11px', fontWeight: 700, color: GRIS }}>Filtros activos:</span>
+            {chips.map((c, i) => (
+              <span key={i} style={{
+                display: 'inline-flex', alignItems: 'center', gap: '6px',
+                padding: '4px 10px', borderRadius: '14px', background: c.color,
+                color: 'white', fontSize: '11px', fontWeight: 700
+              }}>
+                {c.label}
+                <button onClick={c.onClear} style={{
+                  background: 'rgba(255,255,255,0.25)', border: 'none', color: 'white',
+                  borderRadius: '50%', width: '16px', height: '16px', cursor: 'pointer',
+                  fontSize: '10px', lineHeight: 1, display: 'grid', placeItems: 'center'
+                }}>✕</button>
+              </span>
+            ))}
+            <button onClick={limpiarTodo} style={{
+              marginLeft: 'auto', padding: '4px 10px', borderRadius: '14px',
+              border: '1px solid #D1D5DB', background: 'white', color: GRIS,
+              fontSize: '11px', fontWeight: 700, cursor: 'pointer'
+            }}>🧹 Limpiar todo</button>
+          </div>
+        )}
+
+        {/* ═══ KPIs INTERACTIVOS ═══ */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '24px' }}>
+          {kpiCard('CUOTA TOTAL', fmtGLS(kpis?.cuota_total || 0), `${kpis?.terminales || 0} terminales`, AZUL, '📊',
+            () => setKpiOrden(kpiOrden === 'cuota' ? '' : 'cuota'), kpiOrden === 'cuota')}
+          {kpiCard('VENTA TOTAL', fmtGLS(kpis?.venta_total || 0), 'facturado', VERDE, '💰',
+            () => setKpiOrden(kpiOrden === 'venta' ? '' : 'venta'), kpiOrden === 'venta')}
+          {kpiCard('STOCK RESTANTE', fmtGLS(kpis?.stock_restante || 0),
+            filasNegativas.length > 0 ? `⚠️ ${filasNegativas.length} líneas en déficit` : 'disponible',
+            CYAN, '📦',
+            () => setKpiFiltro(kpiFiltro === 'stock_neg' ? '' : 'stock_neg'), kpiFiltro === 'stock_neg')}
+          {kpiCard('% AVANCE', (kpis?.pct_avance || 0) + '%',
+            kpiFiltro.startsWith('sem:') ? 'Filtro semáforo activo' : 'Clic: ciclar riesgo → atención → OK',
+            barColor(kpis?.pct_avance || 0), '📈',
+            () => setKpiFiltro(kpiFiltro === 'sem:riesgo' ? 'sem:atencion' : kpiFiltro === 'sem:atencion' ? 'sem:ok' : kpiFiltro === 'sem:ok' ? '' : 'sem:riesgo'),
+            kpiFiltro.startsWith('sem:'))}
         </div>
 
-        {/* Alerta de stock negativo */}
-        {kpis?.stock_final < 0 && (
-          <Card
-            style={{
-              padding: '20px',
-              marginBottom: '24px',
-              background: 'linear-gradient(135deg, #FEF2F2 0%, #FEE2E2 100%)',
-              border: '2px solid #DC2626',
-              boxShadow: '0 4px 12px rgba(220,38,38,0.2)'
-            }}
+        {/* ═══ ALERTA DE STOCK NEGATIVO (corregida: desde filas) ═══ */}
+        {filasNegativas.length > 0 && kpiFiltro !== 'stock_neg' && (
+          <Card style={{
+            padding: '20px', marginBottom: '24px',
+            background: 'linear-gradient(135deg, #FEF2F2 0%, #FEE2E2 100%)',
+            border: '2px solid #DC2626', boxShadow: '0 4px 12px rgba(220,38,38,0.2)',
+            cursor: 'pointer'
+          }}
+            onClick={() => setKpiFiltro('stock_neg')}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
               <span style={{ fontSize: '40px' }}>⚠️</span>
               <div style={{ flex: 1 }}>
                 <h3 style={{ margin: 0, color: ROJO, fontSize: '18px', fontWeight: 900 }}>
-                  ALERTA CRÍTICA: Stock Final Negativo
+                  ALERTA: {filasNegativas.length} línea(s) con Stock Final Negativo
                 </h3>
                 <p style={{ margin: '8px 0 0', color: ROJO, fontSize: '14px', fontWeight: 500 }}>
-                  La proyección PVO supera el stock disponible en{' '}
-                  <strong style={{ fontSize: '16px' }}>{fmtGLS(Math.abs(kpis.stock_final))} galones</strong>.
-                  Se requiere reabastecimiento urgente.
+                  Déficit acumulado de <strong style={{ fontSize: '16px' }}>{fmtGLS(totalNegativo)} galones</strong>.
+                  El total agregado los oculta — <strong>haz clic para ver solo las líneas en déficit</strong>.
                 </p>
               </div>
+              <span style={{ color: ROJO, fontSize: '22px', fontWeight: 900 }}>🔍</span>
             </div>
           </Card>
         )}
 
-        {/* Tabla jerárquica */}
-        <Card
-          style={{
-            padding: 0,
-            overflow: 'hidden',
-            marginBottom: '24px',
-            boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
-            border: '1px solid #E5E7EB'
-          }}
-        >
-          <div
-            style={{
-              padding: '16px 20px',
-              background: `linear-gradient(90deg, ${AZUL} 0%, ${AZUL_MEDIO} 100%)`,
-              color: 'white'
-            }}
-          >
+        {/* ═══ TABLA JERÁRQUICA ═══ */}
+        <Card style={{ padding: 0, overflow: 'hidden', marginBottom: '24px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
+          <div style={{ padding: '16px 20px', background: `linear-gradient(90deg, ${AZUL} 0%, ${AZUL_MEDIO} 100%)`, color: 'white', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <h4 style={{ margin: 0, fontSize: '16px', fontWeight: 800 }}>
               📋 Detalle de Cuotas vs. Ventas por Terminal y Proveedor
             </h4>
+            <span style={{ fontSize: '12px', opacity: 0.9 }}>
+              {filasOrdenadas.length} de {filas.length} filas · {fmtFechaCorta(desde)} → {fmtFechaCorta(hasta)}
+            </span>
           </div>
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
               <thead style={{ background: '#F8FAFC', borderBottom: '2px solid #E5E7EB' }}>
                 <tr>
-                  {[
-                    'Terminal / Proveedor / Producto',
-                    'Cuota Total',
-                    'Ventas Totales',
-                    'Stock Disponible',
-                    'Proyección PVO',
-                    'Stock Final'
-                  ].map((h) => (
-                    <th
-                      key={h}
-                      style={{
-                        padding: '12px',
-                        textAlign:
-                          h.includes('Cuota') || h.includes('Ventas') || h.includes('Stock') || h.includes('PVO')
-                            ? 'right'
-                            : 'left',
-                        fontSize: '11px',
-                        fontWeight: 800,
-                        color: AZUL,
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.5px'
-                      }}
-                    >
-                      {h}
-                    </th>
+                  {['Terminal / Proveedor / Producto', 'Cuota Total', 'Ventas Totales', 'Stock Disponible', 'Proyección PVO', 'Stock Final'].map((h) => (
+                    <th key={h} style={{
+                      padding: '12px', textAlign: (h.includes('Cuota') || h.includes('Ventas') || h.includes('Stock') || h.includes('PVO')) ? 'right' : 'left',
+                      fontSize: '11px', fontWeight: 800, color: AZUL, textTransform: 'uppercase', letterSpacing: '0.5px'
+                    }}>{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {Object.entries(jerarquia).map(([terminal, t]) => {
+                {Object.keys(jerarquia).length === 0 ? (
+                  <tr><td colSpan={6} style={{ padding: '40px', textAlign: 'center', color: GRIS }}>Sin registros para los filtros seleccionados</td></tr>
+                ) : Object.entries(jerarquia).map(([terminal, t]) => {
                   const kT = `T-${terminal}`
+                  const pctT = t.total.cuota > 0 ? (t.total.venta / t.total.cuota) * 100 : 0
                   return (
                     <React.Fragment key={kT}>
-                      <tr
-                        onClick={() => toggle(kT)}
-                        style={{
-                          background: expandidos[kT] ? '#DBEAFE' : '#EFF6FF',
-                          cursor: 'pointer',
-                          borderBottom: '1px solid #DBEAFE'
-                        }}
-                      >
+                      <tr onClick={() => toggle(kT)} style={{
+                        background: expandidos[kT] ? '#DBEAFE' : '#EFF6FF', cursor: 'pointer', borderBottom: '1px solid #DBEAFE'
+                      }}>
                         <td style={{ padding: '12px', fontWeight: 800, color: AZUL, fontSize: '13px' }}>
                           {expandidos[kT] ? '▼' : '▶'} 📍 {terminal}
+                          <span style={{ marginLeft: '10px', fontSize: '11px', fontWeight: 800, color: barColor(pctT) }}>
+                            {Math.round(pctT)}%
+                          </span>
                         </td>
-                        <td style={{ padding: '12px', textAlign: 'right', fontWeight: 800, fontSize: '13px' }}>
-                          {fmtGLS(t.total.cuota)}
-                        </td>
-                        <td
-                          style={{
-                            padding: '12px',
-                            textAlign: 'right',
-                            fontWeight: 800,
-                            color: VERDE,
-                            fontSize: '13px'
-                          }}
-                        >
-                          {fmtGLS(t.total.venta)}
-                        </td>
-                        <td
-                          style={{
-                            padding: '12px',
-                            textAlign: 'right',
-                            fontWeight: 800,
-                            color: AZUL,
-                            fontSize: '13px'
-                          }}
-                        >
-                          {fmtGLS(t.total.stock)}
-                        </td>
-                        <td
-                          style={{
-                            padding: '12px',
-                            textAlign: 'right',
-                            fontWeight: 800,
-                            color: AMARILLO,
-                            fontSize: '13px'
-                          }}
-                        >
-                          {fmtGLS(t.total.pvo)}
-                        </td>
-                        <td
-                          style={{
-                            padding: '12px',
-                            textAlign: 'right',
-                            fontWeight: 800,
-                            color: t.total.final < 0 ? ROJO : VERDE,
-                            fontSize: '13px'
-                          }}
-                        >
-                          {fmtGLS(t.total.final)}
+                        <td style={{ padding: '12px', textAlign: 'right', fontWeight: 800, fontSize: '13px' }}>{fmtGLS(t.total.cuota)}</td>
+                        <td style={{ padding: '12px', textAlign: 'right', fontWeight: 800, color: VERDE, fontSize: '13px' }}>{fmtGLS(t.total.venta)}</td>
+                        <td style={{ padding: '12px', textAlign: 'right', fontWeight: 800, color: AZUL, fontSize: '13px' }}>{fmtGLS(t.total.stock)}</td>
+                        <td style={{ padding: '12px', textAlign: 'right', fontWeight: 800, color: AMARILLO, fontSize: '13px' }}>{fmtGLS(t.total.pvo)}</td>
+                        <td style={{ padding: '12px', textAlign: 'right', fontWeight: 800, color: t.total.final < 0 ? ROJO : VERDE, fontSize: '13px' }}>
+                          {fmtGLS(t.total.final)}{t.total.final < 0 && ' ⚠️'}
                         </td>
                       </tr>
-                      {expandidos[kT] &&
-                        Object.entries(t.proveedores).map(([prov, pr]) => {
-                          const kP = `P-${terminal}-${prov}`
-                          return (
-                            <React.Fragment key={kP}>
-                              <tr
-                                onClick={() => toggle(kP)}
-                                style={{
-                                  background: expandidos[kP] ? '#F1F5F9' : '#F8FAFC',
-                                  cursor: 'pointer',
-                                  borderBottom: '1px solid #E5E7EB'
-                                }}
-                              >
-                                <td style={{ padding: '10px 10px 10px 40px', fontWeight: 700, fontSize: '12px' }}>
-                                  {expandidos[kP] ? '▼' : '▶'} {prov}
-                                </td>
-                                <td style={{ padding: '10px', textAlign: 'right', fontWeight: 700 }}>
-                                  {fmtGLS(pr.total.cuota)}
-                                </td>
-                                <td style={{ padding: '10px', textAlign: 'right', fontWeight: 700, color: VERDE }}>
-                                  {fmtGLS(pr.total.venta)}
-                                </td>
-                                <td style={{ padding: '10px', textAlign: 'right', fontWeight: 700, color: AZUL }}>
-                                  {fmtGLS(pr.total.stock)}
-                                </td>
-                                <td style={{ padding: '10px', textAlign: 'right', fontWeight: 700, color: AMARILLO }}>
-                                  {fmtGLS(pr.total.pvo)}
-                                </td>
-                                <td
-                                  style={{
-                                    padding: '10px',
-                                    textAlign: 'right',
-                                    fontWeight: 700,
-                                    color: pr.total.final < 0 ? ROJO : VERDE
-                                  }}
-                                >
-                                  {fmtGLS(pr.total.final)}
-                                </td>
-                              </tr>
-                              {expandidos[kP] &&
-                                pr.productos.map((f, i) => (
-                                  <tr
-                                    key={`${kP}-${i}`}
-                                    style={{
-                                      borderBottom: '1px solid #F1F5F9',
-                                      background: i % 2 ? '#FAFBFC' : 'white'
-                                    }}
-                                  >
-                                    <td style={{ padding: '10px 10px 10px 60px', fontSize: '11px' }}>{f.producto}</td>
-                                    <td style={{ padding: '10px', textAlign: 'right', fontSize: '11px' }}>
-                                      {fmtGLS(f.cuota_total)}
-                                    </td>
-                                    <td
-                                      style={{
-                                        padding: '10px',
-                                        textAlign: 'right',
-                                        color: VERDE,
-                                        fontSize: '11px'
-                                      }}
-                                    >
-                                      {fmtGLS(f.ventas_totales)}
-                                    </td>
-                                    <td
-                                      style={{
-                                        padding: '10px',
-                                        textAlign: 'right',
-                                        color: AZUL,
-                                        fontWeight: 700,
-                                        fontSize: '11px'
-                                      }}
-                                    >
-                                      {fmtGLS(f.stock_disponible)}
-                                    </td>
-                                    <td
-                                      style={{
-                                        padding: '10px',
-                                        textAlign: 'right',
-                                        color: AMARILLO,
-                                        fontWeight: 700,
-                                        fontSize: '11px'
-                                      }}
-                                    >
-                                      {fmtGLS(f.galonaje_pvo)}
-                                    </td>
-                                    <td
-                                      style={{
-                                        padding: '10px',
-                                        textAlign: 'right',
-                                        fontWeight: 800,
-                                        color: f.stock_final < 0 ? ROJO : VERDE,
-                                        fontSize: '11px'
-                                      }}
-                                    >
-                                      {fmtGLS(f.stock_final)}
-                                      {f.stock_final < 0 && <span style={{ marginLeft: '8px', fontSize: '12px' }}>⚠️</span>}
-                                    </td>
-                                  </tr>
-                                ))}
-                            </React.Fragment>
-                          )
-                        })}
+                      {expandidos[kT] && Object.entries(t.proveedores).map(([prov, pr]) => {
+                        const kP = `P-${terminal}-${prov}`
+                        return (
+                          <React.Fragment key={kP}>
+                            <tr onClick={() => toggle(kP)} style={{
+                              background: expandidos[kP] ? '#F1F5F9' : '#F8FAFC', cursor: 'pointer', borderBottom: '1px solid #E5E7EB'
+                            }}>
+                              <td style={{ padding: '10px 10px 10px 40px', fontWeight: 700, fontSize: '12px' }}>
+                                {expandidos[kP] ? '▼' : '▶'} {prov}
+                              </td>
+                              <td style={{ padding: '10px', textAlign: 'right', fontWeight: 700 }}>{fmtGLS(pr.total.cuota)}</td>
+                              <td style={{ padding: '10px', textAlign: 'right', fontWeight: 700, color: VERDE }}>{fmtGLS(pr.total.venta)}</td>
+                              <td style={{ padding: '10px', textAlign: 'right', fontWeight: 700, color: AZUL }}>{fmtGLS(pr.total.stock)}</td>
+                              <td style={{ padding: '10px', textAlign: 'right', fontWeight: 700, color: AMARILLO }}>{fmtGLS(pr.total.pvo)}</td>
+                              <td style={{ padding: '10px', textAlign: 'right', fontWeight: 700, color: pr.total.final < 0 ? ROJO : VERDE }}>
+                                {fmtGLS(pr.total.final)}
+                              </td>
+                            </tr>
+                            {expandidos[kP] && pr.productos.map((f, i) => {
+                              const pct = Number(f.cuota_total || 0) > 0 ? (Number(f.ventas_totales || 0) / Number(f.cuota_total || 0)) * 100 : 0
+                              return (
+                                <tr key={`${kP}-${i}`} style={{
+                                  borderBottom: '1px solid #F1F5F9',
+                                  background: Number(f.stock_final || 0) < 0 ? '#FEF2F2' : i % 2 ? '#FAFBFC' : 'white'
+                                }}>
+                                  <td style={{ padding: '10px 10px 10px 60px', fontSize: '11px' }}>
+                                    {f.producto}
+                                    <span style={{ marginLeft: '8px', fontSize: '10px', fontWeight: 800, color: barColor(pct) }}>
+                                      {Math.round(pct)}%
+                                    </span>
+                                  </td>
+                                  <td style={{ padding: '10px', textAlign: 'right', fontSize: '11px' }}>{fmtGLS(f.cuota_total)}</td>
+                                  <td style={{ padding: '10px', textAlign: 'right', color: VERDE, fontSize: '11px' }}>{fmtGLS(f.ventas_totales)}</td>
+                                  <td style={{ padding: '10px', textAlign: 'right', color: AZUL, fontWeight: 700, fontSize: '11px' }}>{fmtGLS(f.stock_disponible)}</td>
+                                  <td style={{ padding: '10px', textAlign: 'right', color: AMARILLO, fontWeight: 700, fontSize: '11px' }}>{fmtGLS(f.galonaje_pvo)}</td>
+                                  <td style={{ padding: '10px', textAlign: 'right', fontWeight: 800, color: Number(f.stock_final || 0) < 0 ? ROJO : VERDE, fontSize: '11px' }}>
+                                    {fmtGLS(f.stock_final)}{Number(f.stock_final || 0) < 0 && ' ⚠️'}
+                                  </td>
+                                </tr>
+                              )
+                            })}
+                          </React.Fragment>
+                        )
+                      })}
                     </React.Fragment>
                   )
                 })}
@@ -716,91 +574,35 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
           </div>
         </Card>
 
-        {/* Proyección PVO + Avance por producto */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))',
-            gap: '20px',
-            marginBottom: '24px'
-          }}
-        >
-          <Card
-            style={{
-              padding: 0,
-              overflow: 'hidden',
-              boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
-              border: '1px solid #E5E7EB'
-            }}
-          >
-            <div
-              style={{
-                padding: '16px 20px',
-                background: `linear-gradient(90deg, ${CYAN} 0%, ${AZUL_MEDIO} 100%)`,
-                color: 'white'
-              }}
-            >
-              <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 800 }}>
-                📊 Proyección de Ventas a Terceros según PVO
-              </h4>
+        {/* ═══ PROYECCIÓN PVO + AVANCE ═══ */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', gap: '20px', marginBottom: '24px' }}>
+          <Card style={{ padding: 0, overflow: 'hidden', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
+            <div style={{ padding: '16px 20px', background: `linear-gradient(90deg, ${CYAN} 0%, ${AZUL_MEDIO} 100%)`, color: 'white' }}>
+              <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 800 }}>📊 Proyección de Ventas a Terceros según PVO</h4>
             </div>
             <div style={{ overflowX: 'auto', maxHeight: '320px' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
-                <thead
-                  style={{
-                    background: '#F0F9FF',
-                    borderBottom: '2px solid #BAE6FD',
-                    position: 'sticky',
-                    top: 0
-                  }}
-                >
+                <thead style={{ background: '#F0F9FF', borderBottom: '2px solid #BAE6FD', position: 'sticky', top: 0 }}>
                   <tr>
                     {['Terminal', 'Producto', 'Stock Actual', 'Galonaje PVO', 'Stock Final'].map((h) => (
-                      <th
-                        key={h}
-                        style={{
-                          padding: '10px',
-                          textAlign: h.includes('Stock') || h.includes('Galonaje') ? 'right' : 'left',
-                          fontSize: '10px',
-                          fontWeight: 800,
-                          color: AZUL,
-                          textTransform: 'uppercase'
-                        }}
-                      >
-                        {h}
-                      </th>
+                      <th key={h} style={{
+                        padding: '10px', textAlign: (h.includes('Stock') || h.includes('Galonaje')) ? 'right' : 'left',
+                        fontSize: '10px', fontWeight: 800, color: AZUL, textTransform: 'uppercase'
+                      }}>{h}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {filas
+                  {filasFiltradas
                     .filter((f) => f.galonaje_pvo > 0 || f.stock_disponible > 0)
                     .map((f, i) => (
-                      <tr
-                        key={i}
-                        style={{
-                          borderBottom: '1px solid #F1F5F9',
-                          background: i % 2 ? '#FAFBFC' : 'white'
-                        }}
-                      >
+                      <tr key={i} style={{ borderBottom: '1px solid #F1F5F9', background: i % 2 ? '#FAFBFC' : 'white' }}>
                         <td style={{ padding: '8px', fontSize: '11px' }}>{f.terminal}</td>
                         <td style={{ padding: '8px', fontSize: '11px' }}>{f.producto}</td>
-                        <td style={{ padding: '8px', textAlign: 'right', color: AZUL, fontWeight: 700 }}>
-                          {fmtGLS(f.stock_disponible)}
-                        </td>
-                        <td style={{ padding: '8px', textAlign: 'right', color: AMARILLO, fontWeight: 700 }}>
-                          {fmtGLS(f.galonaje_pvo)}
-                        </td>
-                        <td
-                          style={{
-                            padding: '8px',
-                            textAlign: 'right',
-                            fontWeight: 800,
-                            color: f.stock_final < 0 ? ROJO : VERDE
-                          }}
-                        >
-                          {fmtGLS(f.stock_final)}
-                          {f.stock_final < 0 && ' ⚠️'}
+                        <td style={{ padding: '8px', textAlign: 'right', color: AZUL, fontWeight: 700 }}>{fmtGLS(f.stock_disponible)}</td>
+                        <td style={{ padding: '8px', textAlign: 'right', color: AMARILLO, fontWeight: 700 }}>{fmtGLS(f.galonaje_pvo)}</td>
+                        <td style={{ padding: '8px', textAlign: 'right', fontWeight: 800, color: Number(f.stock_final || 0) < 0 ? ROJO : VERDE }}>
+                          {fmtGLS(f.stock_final)}{Number(f.stock_final || 0) < 0 && ' ⚠️'}
                         </td>
                       </tr>
                     ))}
@@ -809,111 +611,58 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
             </div>
           </Card>
 
-          <Card
-            style={{
-              padding: '20px',
-              boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
-              border: '1px solid #E5E7EB'
-            }}
-          >
-            <h4 style={{ margin: '0 0 16px', color: AZUL, fontSize: '14px', fontWeight: 800 }}>
-              📊 Avance de Ventas y Saldo % por Producto
-            </h4>
+          <Card style={{ padding: '20px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
+            <h4 style={{ margin: '0 0 16px', color: AZUL, fontSize: '14px', fontWeight: 800 }}>📊 Avance de Ventas y Saldo % por Producto</h4>
             <ResponsiveContainer width="100%" height={300}>
               <BarChart data={chartData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
                 <XAxis dataKey="producto" tick={{ fontSize: 11, fontWeight: 600 }} />
-                <YAxis
-                  tick={{ fontSize: 11 }}
-                  domain={[0, 100]}
-                  label={{ value: '%', angle: -90, position: 'insideLeft' }}
-                />
+                <YAxis tick={{ fontSize: 11 }} domain={[0, 100]} label={{ value: '%', angle: -90, position: 'insideLeft' }} />
                 <Tooltip formatter={(v) => v + '%'} contentStyle={{ borderRadius: '8px', border: '1px solid #E5E7EB' }} />
                 <Legend wrapperStyle={{ fontSize: '12px', fontWeight: 600 }} />
-                <Bar dataKey="Ventas %" stackId="a" fill={AZUL} radius={[0, 0, 0, 0]} />
+                <Bar dataKey="Ventas %" stackId="a" fill={AZUL} />
                 <Bar dataKey="Saldo %" stackId="a" fill={CYAN} radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </Card>
         </div>
 
-        {/* Histórico de Status */}
-        <Card
-          style={{
-            padding: 0,
-            overflow: 'hidden',
-            boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
-            border: '1px solid #E5E7EB'
-          }}
-        >
-          <div
-            style={{
-              padding: '16px 20px',
-              background: `linear-gradient(90deg, ${AZUL_PROF} 0%, ${AZUL} 100%)`,
-              color: 'white'
-            }}
-          >
+        {/* ═══ HISTÓRICO DE STATUS ═══ */}
+        <Card style={{ padding: 0, overflow: 'hidden', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
+          <div style={{ padding: '16px 20px', background: `linear-gradient(90deg, ${AZUL_PROF} 0%, ${AZUL} 100%)`, color: 'white' }}>
             <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 800 }}>📚 Historial de Status de Asignación</h4>
           </div>
           <div style={{ overflowX: 'auto', maxHeight: '300px' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
-              <thead
-                style={{
-                  background: '#F8FAFC',
-                  borderBottom: '2px solid #E5E7EB',
-                  position: 'sticky',
-                  top: 0
-                }}
-              >
+              <thead style={{ background: '#F8FAFC', borderBottom: '2px solid #E5E7EB', position: 'sticky', top: 0 }}>
                 <tr>
                   {['Terminal', 'Proveedor', 'Producto', 'Tipo', 'Inicio', 'Fin'].map((h) => (
-                    <th
-                      key={h}
-                      style={{
-                        padding: '10px',
-                        textAlign: 'left',
-                        fontSize: '10px',
-                        fontWeight: 800,
-                        color: AZUL,
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.5px'
-                      }}
-                    >
-                      {h}
-                    </th>
+                    <th key={h} style={{ padding: '10px', textAlign: 'left', fontSize: '10px', fontWeight: 800, color: AZUL, textTransform: 'uppercase', letterSpacing: '0.5px' }}>{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {filas.slice(0, 30).map((f, i) => (
-                  <tr
-                    key={i}
-                    style={{
-                      borderBottom: '1px solid #F1F5F9',
-                      background: i % 2 ? '#FAFBFC' : 'white'
-                    }}
-                  >
-                    <td style={{ padding: '8px', fontSize: '11px' }}>{f.terminal}</td>
-                    <td style={{ padding: '8px', fontSize: '11px' }}>{f.proveedor}</td>
-                    <td style={{ padding: '8px', fontSize: '11px' }}>{f.producto}</td>
-                    <td style={{ padding: '8px', fontSize: '11px' }}>{f.tipo_cuota || '—'}</td>
-                    <td style={{ padding: '8px', fontSize: '11px' }}>{fmtFecha(f.fecha_inicio)}</td>
-                    <td style={{ padding: '8px', fontSize: '11px' }}>{fmtFecha(f.fecha_fin)}</td>
-                  </tr>
-                ))}
+                {filasFiltradas
+                  .slice()
+                  .sort((a, b) => new Date(b.fecha_inicio || 0) - new Date(a.fecha_inicio || 0))
+                  .slice(0, 30)
+                  .map((f, i) => (
+                    <tr key={i} style={{ borderBottom: '1px solid #F1F5F9', background: i % 2 ? '#FAFBFC' : 'white' }}>
+                      <td style={{ padding: '8px', fontSize: '11px' }}>{f.terminal}</td>
+                      <td style={{ padding: '8px', fontSize: '11px' }}>{f.proveedor}</td>
+                      <td style={{ padding: '8px', fontSize: '11px' }}>{f.producto}</td>
+                      <td style={{ padding: '8px', fontSize: '11px' }}>{f.tipo_cuota || '—'}</td>
+                      <td style={{ padding: '8px', fontSize: '11px' }}>{fmtFecha(f.fecha_inicio)}</td>
+                      <td style={{ padding: '8px', fontSize: '11px' }}>{fmtFecha(f.fecha_fin)}</td>
+                    </tr>
+                  ))}
               </tbody>
             </table>
           </div>
         </Card>
       </div>
 
-      {/* Animación CSS */}
-      <style>{`
-        @keyframes pulse {
-          0%, 100% { opacity: 1; }
-          50% { opacity: 0.5; }
-        }
-      `}</style>
+      <style>{`@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }`}</style>
     </div>
   )
 }
