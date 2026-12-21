@@ -204,6 +204,7 @@ export default function GestionStock({ setPantalla, rol, permisos = [] }) {
                 <p style={{ color: 'var(--text-light)', fontSize: '13px' }}>Cuotas, proyección PVO y semáforo de agotamiento.</p>
               </div>
             )}
+            {/* 🆕 NUEVA TARJETA: Control de Registro de Pedidos */}
             {puedeDashboard && (
               <div onClick={() => setVista('registro_pedidos')} {...propsTarjeta('registro_pedidos')}>
                 <div style={{ fontSize: '50px', marginBottom: '15px' }}>📋</div>
