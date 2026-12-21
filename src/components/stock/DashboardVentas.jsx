@@ -19,7 +19,7 @@ const AMARILLO = '#D97706'
 const GRIS = '#6b7280'
 const GRIS_CLARO = '#F1F5F9'
 
-// ── Mapeo de color por ESTADO_SCOP (regla de negocio) ─────────────
+// ── Mapeo de color por ESTADO_SCOP (semáforo amarillo/verde/rojo) ─
 const ESTADO_COLOR = {
   'SOLICITADA': '#EAB308',
   'VENDIDA': '#EAB308',
@@ -102,11 +102,11 @@ const getRangoPorPreset = (presetId) => {
   return { desde: toISO(desde), hasta: toISO(hasta) }
 }
 
-export default function DashboardVentas({ rol, permisos, onVolver, modo = 'ventas' }) {
+export default function DashboardVentas({ rol, permisos, onVolver, modo = 'pedidos' }) {
   const esPedidos = modo === 'pedidos'
   const vistaSQL = esPedidos ? 'vw_control_registro_pedidos' : 'vw_dashboard_ventas_detalle'
   const funcionKPIs = esPedidos ? 'fn_kpis_registro_pedidos' : 'fn_kpis_ventas_detalle'
-  const titulo = esPedidos ? 'CONTROL DE REGISTRO DE PEDIDOS' : 'DASHBOARD DE VENTAS'
+  const titulo = esPedidos ? 'DASHBOARD DE VENTAS Y PEDIDOS' : 'DASHBOARD DE VENTAS'
   const icono = esPedidos ? '📋' : '📊'
   const tituloTabla = esPedidos ? '📋 Detalle - Registro de Pedidos' : '📋 Detalle - Operaciones de Venta'
 
@@ -154,7 +154,7 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
     }
   }
 
-  // ── Días del rango (para toggle Total/Promedio) ─────────────────
+  // ── Días del rango (toggle Total/Promedio) ──────────────────────
   const diasRango = useMemo(() => {
     const d1 = new Date(desde)
     const d2 = new Date(hasta)
@@ -241,7 +241,7 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
   })
   const datosEstado = Object.values(porEstado).sort((a, b) => b.galonaje - a.galonaje)
 
-  // Contadores de estado (para botones)
+  // Contadores de estado (para botones clicables)
   const conteoEstados = {}
   filas.forEach((f) => {
     const key = f.estado_scop || 'SIN ESTADO'
@@ -308,14 +308,14 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
   if (filtroProducto) chips.push({ label: `⛽ ${filtroProducto}`, color: AZUL, onClear: () => setFiltroProducto('') })
   if (filtroCliente) chips.push({ label: `🏢 ${filtroCliente}`, color: AZUL, onClear: () => setFiltroCliente('') })
   if (filtroProveedor) chips.push({ label: `📦 ${filtroProveedor}`, color: AZUL, onClear: () => setFiltroProveedor('') })
-  if (filtroEstado) chips.push({ label: `📦 ${filtroEstado}`, color: ESTADO_COLOR[filtroEstado] || GRIS, onClear: () => setFiltroEstado('') })
+  if (filtroEstado) chips.push({ label: `🎨 ${filtroEstado}`, color: ESTADO_COLOR[filtroEstado] || GRIS, onClear: () => setFiltroEstado('') })
   estadosActivos.forEach(e => chips.push({ label: `🎨 ${e}`, color: ESTADO_COLOR[e] || GRIS, onClear: () => toggleEstado(e) }))
   if (kpiActivo) chips.push({ label: `🔍 ${kpiActivo === 'match' ? '✅ Match' : '❌ Diferente'}`, color: kpiActivo === 'match' ? VERDE : ROJO, onClear: () => setKpiActivo('') })
   if (busqueda) chips.push({ label: `🔎 "${busqueda}"`, color: GRIS, onClear: () => setBusqueda('') })
 
   // ── KPI Card interactiva ────────────────────────────────────────
-  const kpiCard = (titulo, valor, sub, color, icono, onClick) => {
-    const activo = kpiActivo === titulo
+  const kpiCard = (tituloKpi, valor, sub, color, iconoKpi, onClick) => {
+    const activo = kpiActivo === tituloKpi
     return (
       <Card
         onClick={onClick}
@@ -345,9 +345,9 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
             display: 'grid', placeItems: 'center', fontSize: '12px', fontWeight: 900
           }}>✓</div>
         )}
-        <div style={{ fontSize: '22px', marginBottom: '4px', lineHeight: 1 }}>{icono}</div>
+        <div style={{ fontSize: '22px', marginBottom: '4px', lineHeight: 1 }}>{iconoKpi}</div>
         <div style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.5px', opacity: 0.95, marginBottom: '6px', lineHeight: 1.2, wordWrap: 'break-word', whiteSpace: 'normal', maxWidth: '100%', textTransform: 'uppercase' }}>
-          {titulo}
+          {tituloKpi}
         </div>
         <div style={{ fontSize: '20px', fontWeight: 900, margin: '4px 0', lineHeight: 1.1, wordWrap: 'break-word', overflowWrap: 'break-word', maxWidth: '100%' }}>
           {valor}
@@ -381,16 +381,14 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
 
   // ── Exportar CSV ────────────────────────────────────────────────
   const exportarCSV = () => {
-    const headers = esPedidos
-      ? 'Planta,Proveedor,Asesor,Producto,Galonaje,Cliente,Conductor,Placa Ventas,Placa PVO,Match,SCOP,Estado SCOP,Tipo Negocio,Facturador,Fecha Registro'
-      : 'Planta,Proveedor,Asesor,Producto,Galonaje,Cliente,Conductor,Placa Ventas,Placa PVO,Match,SCOP,Estado SCOP,Tipo Negocio,Facturador,Fecha Registro'
+    const headers = 'Planta,Proveedor,Asesor,Producto,Galonaje,Cliente,Conductor,Placa Ventas,Placa PVO,Match,SCOP,Estado SCOP,Tipo Negocio,Facturador,Fecha Registro'
     const csv = [headers,
       ...filasOrdenadas.map(f => `${f.planta},${f.proveedor || ''},${f.asesor || ''},${f.producto},${f.galonaje},${f.cliente || ''},${f.conductor || ''},${f.placa_ventas || ''},${f.placa_pvo || ''},${f.match_placas},${f.nro_scop || ''},${f.estado_scop || ''},${f.tipo_negocio || ''},${f.facturador || ''},${fmtFecha(f.fecha_registro)}`)
     ].join('\n')
     const blob = new Blob(['\ufeff' + csv], { type: 'text/csv' })
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
-    a.download = `${esPedidos ? 'registro_pedidos' : 'ventas_detalle'}_${desde}_${hasta}.csv`
+    a.download = `${esPedidos ? 'ventas_pedidos' : 'ventas_detalle'}_${desde}_${hasta}.csv`
     a.click()
     toast.success('CSV exportado')
   }
@@ -552,10 +550,10 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
                 ))}
                 {preset === 'custom' && (
                   <>
-                    <input type="date" value={desde} onChange={(e) => setDesde(e.target.value)}
+                    <input type="date" value={desde} onChange={(e) => { setDesde(e.target.value); setPreset('custom') }}
                       style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #D1D5DB', fontSize: '12px' }} />
                     <span style={{ color: GRIS, fontSize: '12px' }}>→</span>
-                    <input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)}
+                    <input type="date" value={hasta} onChange={(e) => { setHasta(e.target.value); setPreset('custom') }}
                       style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #D1D5DB', fontSize: '12px' }} />
                   </>
                 )}
@@ -669,7 +667,7 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
                   const color = ESTADO_COLOR[estado] || GRIS
                   const bg = ESTADO_BG[estado] || '#F3F4F6'
                   const activo = estadosActivos.includes(estado)
-                  const conteo = conteoEstados[estado] || 0
+                  const conteo = conteoEstados[estado] || kpis?.[`estado_${estado.toLowerCase()}`] || 0
                   return (
                     <button key={estado} onClick={() => toggleEstado(estado)}
                       style={{
@@ -712,12 +710,12 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
             {esPedidos ? (
               <>
                 {kpiCard('GALONAJE', fmtGLS(diasRango > 1 && modoKPI === 'promedio' ? (kpis?.galonaje_total || 0) / diasRango : (kpis?.galonaje_total || 0)),
-                  diasRango > 1 && modoKPI === 'promedio' ? 'gls/día' : 'gls pedidos', AZUL, '⛽')}
+                  diasRango > 1 && modoKPI === 'promedio' ? 'gls/día' : 'gls vendidos', AZUL, '⛽')}
                 {kpiCard('MONTO', fmtMoneda(diasRango > 1 && modoKPI === 'promedio' ? (kpis?.monto_total || 0) / diasRango : (kpis?.monto_total || 0)),
                   diasRango > 1 && modoKPI === 'promedio' ? 'S/ día' : 'facturado', VERDE, '💰')}
-                {kpiCard('N° PEDIDOS', kpis?.n_pedidos || 0, `${kpis?.n_asesores || 0} asesores`, CYAN, '📋')}
-                {kpiCard('N° CISTERNAS', kpis?.n_cisternas || 0, 'placas únicas', '#7C3AED', '🚛')}
+                {kpiCard('OPERACIONES', kpis?.n_pedidos || 0, `${kpis?.n_asesores || 0} asesores`, CYAN, '📋')}
                 {kpiCard('CLIENTES', kpis?.n_clientes || 0, `ticket ${fmtMoneda(kpis?.ticket_promedio || 0)}`, '#7C3AED', '🏢')}
+                {kpiCard('N° CISTERNAS', kpis?.n_cisternas || 0, 'placas únicas', '#7C3AED', '🚛')}
                 {kpiCard('PLACAS MATCH', `${kpis?.placas_match || 0}`,
                   `${kpis?.placas_match && kpis?.n_pedidos ? Math.round((kpis.placas_match / kpis.n_pedidos) * 100) : 0}% del total`,
                   VERDE, '✅', () => setKpiActivo(kpiActivo === 'PLACAS MATCH' ? '' : 'match'))}
@@ -856,7 +854,7 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
             </div>
 
             <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px', tableLayout: 'fixed' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px', tableLayout: 'fixed', minWidth: '1400px' }}>
                 <thead style={{ background: '#F8FAFC', borderBottom: '2px solid #E5E7EB', position: 'sticky', top: 0, zIndex: 10 }}>
                   <tr>
                     {columnas.map((col) => (

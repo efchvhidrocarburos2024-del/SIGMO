@@ -183,11 +183,12 @@ export default function GestionStock({ setPantalla, rol, permisos = [] }) {
               <h3 style={{ color: AZUL_CORPORATIVO, marginBottom: '10px', fontSize: '18px' }}>Historial</h3>
               <p style={{ color: 'var(--text-light)', fontSize: '13px' }}>Consulta el historial de movimientos.</p>
             </div>
+            {/* 🆕 UNIFICADO: Dashboard de Ventas y Pedidos (modo="pedidos") */}
             {puedeDashboard && (
               <div onClick={() => setVista('dashboard_ventas')} {...propsTarjeta('dashboard_ventas')}>
-                <div style={{ fontSize: '50px', marginBottom: '15px' }}>📊</div>
-                <h3 style={{ color: AZUL_CORPORATIVO, marginBottom: '10px', fontSize: '18px' }}>Dashboard de Ventas</h3>
-                <p style={{ color: 'var(--text-light)', fontSize: '13px' }}>KPIs operativos, tendencia y detalle por asesor.</p>
+                <div style={{ fontSize: '50px', marginBottom: '15px' }}>📋</div>
+                <h3 style={{ color: AZUL_CORPORATIVO, marginBottom: '10px', fontSize: '18px' }}>Dashboard de Ventas y Pedidos</h3>
+                <p style={{ color: 'var(--text-light)', fontSize: '13px' }}>KPIs, estados SCOP, match de placas y detalle operativo.</p>
               </div>
             )}
             {puedeDashboard && (
@@ -202,14 +203,6 @@ export default function GestionStock({ setPantalla, rol, permisos = [] }) {
                 <div style={{ fontSize: '50px', marginBottom: '15px' }}>📦</div>
                 <h3 style={{ color: AZUL_CORPORATIVO, marginBottom: '10px', fontSize: '18px' }}>Control General de Stock</h3>
                 <p style={{ color: 'var(--text-light)', fontSize: '13px' }}>Cuotas, proyección PVO y semáforo de agotamiento.</p>
-              </div>
-            )}
-            {/* 🆕 NUEVA TARJETA: Control de Registro de Pedidos */}
-            {puedeDashboard && (
-              <div onClick={() => setVista('registro_pedidos')} {...propsTarjeta('registro_pedidos')}>
-                <div style={{ fontSize: '50px', marginBottom: '15px' }}>📋</div>
-                <h3 style={{ color: AZUL_CORPORATIVO, marginBottom: '10px', fontSize: '18px' }}>Control de Registro de Pedidos</h3>
-                <p style={{ color: 'var(--text-light)', fontSize: '13px' }}>Seguimiento de pedidos, estados y match de placas.</p>
               </div>
             )}
           </div>
@@ -232,11 +225,10 @@ export default function GestionStock({ setPantalla, rol, permisos = [] }) {
   if (vista === 'reasignar') return contenedor('Reasignar Cuota', <ReasignarCuota onVolver={() => setVista('menu')} rol={rol} />)
   if (vista === 'historial') return contenedor('Historial de Cuotas', <HistorialCuotas onVolver={() => setVista('menu')} />)
 
-  // ✅ Dashboards con header propio (NO usar contenedor para evitar banner duplicado)
-  if (vista === 'dashboard_ventas') return <DashboardVentas modo="ventas" onVolver={() => setVista('menu')} rol={rol} permisos={permisos} />
+  // ✅ Dashboards con header propio (NO usar contenedor → evita banner duplicado)
+  if (vista === 'dashboard_ventas') return <DashboardVentas modo="pedidos" onVolver={() => setVista('menu')} rol={rol} permisos={permisos} />
   if (vista === 'dashboard_cuotas') return <DashboardCuotas onVolver={() => setVista('menu')} rol={rol} permisos={permisos} />
   if (vista === 'control_stock') return <DashboardControlStock onVolver={() => setVista('menu')} rol={rol} permisos={permisos} />
-  if (vista === 'registro_pedidos') return <DashboardVentas modo="pedidos" onVolver={() => setVista('menu')} rol={rol} permisos={permisos} />
 
   return null
 }
