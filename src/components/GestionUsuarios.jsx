@@ -3,7 +3,12 @@ import { useState, useEffect, useMemo, useCallback } from 'react'
 import { supabase } from '../supabase'
 import toast from 'react-hot-toast'
 import { Card, Input, Select, Boton } from './ui'
-import { CATALOGO_PERMISOS } from '../utils/permisos'
+import {
+  CATALOGO_PERMISOS,
+  PERMISOS_POR_ROL,
+  esRolSoloLectura,
+  esSuperAdmin,
+} from '../utils/permisos'
 
 const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY
 const SUPABASE_FUNCTIONS_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1`
@@ -27,25 +32,8 @@ const GRIS_FONDO = '#F9FAFB'
 // ══════════════════════════════════════════════════════════════════
 // CONFIGURACIÓN DE NEGOCIO
 // ══════════════════════════════════════════════════════════════════
-// ✅ FIX: SOLO 'admin_planta' exige terminal/planta asignada.
-// (antes incluía asesor/analista/supervisor → pedía planta a los asesores)
+// Solo ADMIN_PLANTA exige terminal/planta asignada
 const ROLES_REQUIEREN_TERMINAL = ['admin_planta']
-
-// Permisos HEREDADOS por código de rol (solo lectura en el modal).
-// ⚠️ Ajusta las claves a los `codigo` reales de tu tabla `roles`.
-// Si tu tabla `roles` ya guarda un array `permisos`, el código lo
-// detecta automáticamente y este mapa es solo fallback.
-const PERMISOS_ROL_BASE = {
-  admin_sistema:      CATALOGO_PERMISOS.flatMap((g) => g.permisos.map((p) => p.key)),
-  admin_planta:       ['otorgar_adelanto', 'solicitar_ceder', 'reasignar_cuota', 'anular_registros', 'dashboard_stock'],
-  jefe_comercial:     ['otorgar_adelanto', 'solicitar_ceder', 'reasignar_cuota', 'anular_registros', 'dashboard_stock'],
-  jefe_operaciones:   ['solicitar_ceder', 'reasignar_cuota', 'dashboard_stock'],
-  jefe_pricing:       ['dashboard_stock'],
-  analista_comercial: ['solicitar_ceder', 'dashboard_stock'],
-  analista_operaciones: ['dashboard_stock'],
-  asesor_comercial:   ['dashboard_stock'],
-  auditor:            ['dashboard_stock'],
-}
 
 // ══════════════════════════════════════════════════════════════════
 // HELPERS PUROS
@@ -67,7 +55,6 @@ const diasDesde = (iso) => {
   return Math.floor((Date.now() - new Date(iso).getTime()) / 86400000)
 }
 
-// Badge por código de rol (alineado a los 9 códigos reales de la tabla roles)
 const badgeRol = (codigo) => {
   const map = {
     admin_sistema:        { bg: '#EDE9FE', color: MORADO,            texto: 'Admin Sistema' },
@@ -152,7 +139,7 @@ export default function GestionUsuarios({ setPantalla }) {
     setCargando(true)
     const { data: usrs, error: errUsrs } = await supabase
       .from('usuarios')
-      .select('*, roles(id_rol, codigo, nombre), plantas(id_planta, nombre, codigo)')
+      .select('*, roles(id_rol, codigo, nombre, permisos), plantas(id_planta, nombre, codigo)')
       .order('nombre_completo')
 
     const { data: rls } = await supabase.from('roles').select('*').order('nombre')
@@ -208,18 +195,22 @@ export default function GestionUsuarios({ setPantalla }) {
     [roles, nuevoRol]
   )
 
-  // ✅ FIX: solo ADMIN_PLANTA exige terminal
   const requiereTerminalEdicion = ROLES_REQUIEREN_TERMINAL.includes((rolEdicionCodigo || '').toLowerCase())
   const requiereTerminalCreacion = ROLES_REQUIEREN_TERMINAL.includes((rolCreacionCodigo || '').toLowerCase())
 
-  // Permisos heredados: si la tabla roles tiene columna `permisos` (array) se usa;
-  // si no, se toma del mapa PERMISOS_ROL_BASE por código.
+  // ✅ Permisos heredados: usa PERMISOS_POR_ROL de permisos.js
   const permisosHeredados = useMemo(() => {
     const rolObj = roles.find((r) => String(r.id_rol) === String(formRol))
     if (!rolObj) return []
-    const claves = Array.isArray(rolObj.permisos)
-      ? rolObj.permisos
-      : (PERMISOS_ROL_BASE[(rolObj.codigo || '').toLowerCase()] || [])
+    // Si la tabla roles tiene columna `permisos` (array) y está poblada, úsala
+    if (Array.isArray(rolObj.permisos) && rolObj.permisos.length) {
+      if (rolObj.permisos.includes('*')) return CATALOGO_PERMISOS.flatMap((g) => g.permisos)
+      const set = new Set(rolObj.permisos)
+      return CATALOGO_PERMISOS.flatMap((g) => g.permisos).filter((p) => set.has(p.key))
+    }
+    // Fallback: PERMISOS_POR_ROL del archivo permisos.js
+    const claves = PERMISOS_POR_ROL[(rolObj.codigo || '').toLowerCase()] || []
+    if (claves.includes('*')) return CATALOGO_PERMISOS.flatMap((g) => g.permisos)
     const set = new Set(claves)
     return CATALOGO_PERMISOS.flatMap((g) => g.permisos).filter((p) => set.has(p.key))
   }, [roles, formRol])
@@ -243,6 +234,9 @@ export default function GestionUsuarios({ setPantalla }) {
     () => formPermisos.filter((k) => !clavesHeredadas.has(k)).length,
     [formPermisos, clavesHeredadas]
   )
+
+  // ✅ Rol en edición es de solo lectura (AUDITOR)
+  const esSoloLectura = esRolSoloLectura(rolEdicionCodigo)
 
   // ── Handlers modal editar ──
   const abrirModalEditar = (usuario) => {
@@ -268,12 +262,18 @@ export default function GestionUsuarios({ setPantalla }) {
   }
 
   const togglePermiso = (key) => {
-    if (clavesHeredadas.has(key)) return // heredado: no editable
+    if (clavesHeredadas.has(key)) return
+    if (esSoloLectura && CATALOGO_PERMISOS.flatMap((g) => g.permisos).find((p) => p.key === key)?.sensible) {
+      return toast.error('Los permisos sensibles no se pueden otorgar a roles de solo lectura (Auditor)')
+    }
     setFormPermisos((prev) => prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key])
   }
 
   const toggleTodosDelModulo = (grupo) => {
-    const claves = grupo.permisos.map((p) => p.key).filter((k) => !clavesHeredadas.has(k))
+    const claves = grupo.permisos
+      .map((p) => p.key)
+      .filter((k) => !clavesHeredadas.has(k))
+      .filter((k) => !(esSoloLectura && CATALOGO_PERMISOS.flatMap((g) => g.permisos).find((p) => p.key === k)?.sensible))
     if (!claves.length) return
     const todosOn = claves.every((c) => formPermisos.includes(c))
     setFormPermisos((prev) => todosOn
@@ -290,7 +290,6 @@ export default function GestionUsuarios({ setPantalla }) {
     setGuardando(true)
     try {
       const idRolParsed = isNaN(Number(formRol)) ? formRol : Number(formRol)
-      // Solo se persiste planta si el rol la exige; si no, se guarda null
       const idPlantaParsed = requiereTerminalEdicion && formPlanta
         ? (isNaN(Number(formPlanta)) ? formPlanta : Number(formPlanta))
         : (formPlanta ? (isNaN(Number(formPlanta)) ? formPlanta : Number(formPlanta)) : null)
@@ -384,25 +383,28 @@ export default function GestionUsuarios({ setPantalla }) {
   const renderPermiso = (p) => {
     const heredado = clavesHeredadas.has(p.key)
     const activo = formPermisos.includes(p.key)
+    const bloqueado = heredado || (esSoloLectura && p.sensible)
     return (
       <div key={p.key} style={{
         display: 'flex', gap: '10px', alignItems: 'flex-start', padding: '8px 10px',
         borderRadius: '8px', marginBottom: '6px',
         background: heredado ? '#F0FDF4' : activo ? '#EFF6FF' : 'white',
         border: `1px solid ${heredado ? '#BBF7D0' : activo ? '#BFDBFE' : GRIS_BORDE}`,
+        opacity: bloqueado && !heredado ? 0.55 : 1,
       }}>
         <input
           type="checkbox"
           checked={heredado || activo}
-          disabled={heredado}
+          disabled={bloqueado}
           onChange={() => togglePermiso(p.key)}
-          style={{ marginTop: '2px', width: '15px', height: '15px', cursor: heredado ? 'not-allowed' : 'pointer' }}
+          style={{ marginTop: '2px', width: '15px', height: '15px', cursor: bloqueado ? 'not-allowed' : 'pointer' }}
         />
         <div style={{ flex: 1 }}>
           <div style={{ fontSize: '13px', fontWeight: 700, color: heredado ? VERDE : '#111827', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
             {p.label}
             {p.sensible && !heredado && <span style={{ color: '#b91c1c', fontSize: '11px', fontWeight: 800 }}>(sensible)</span>}
             {heredado && <span style={{ background: '#DCFCE7', color: VERDE, padding: '1px 7px', borderRadius: '10px', fontSize: '9px', fontWeight: 800 }}>HEREDADO DEL ROL</span>}
+            {esSoloLectura && p.sensible && !heredado && <span style={{ background: '#FEE2E2', color: ROJO, padding: '1px 7px', borderRadius: '10px', fontSize: '9px', fontWeight: 800 }}>BLOQUEADO</span>}
           </div>
           <div style={{ color: GRIS, fontSize: '11px' }}>{p.desc}</div>
         </div>
@@ -574,6 +576,8 @@ export default function GestionUsuarios({ setPantalla }) {
               <div style={{ display: 'flex', gap: '16px', marginTop: '10px', fontSize: '11px', opacity: 0.9, flexWrap: 'wrap' }}>
                 <span>🕐 Último acceso: <strong>{fmtFechaHora(usuarioEditando.ultimo_acceso || usuarioEditando.last_sign_in_at) || 'Nunca'}</strong></span>
                 <span>📅 Creado: <strong>{fmtFechaHora(usuarioEditando.created_at) || '—'}</strong></span>
+                {esSuperAdmin(rolEdicionCodigo) && <span style={{ color: '#FDE68A', fontWeight: 700 }}>👑 SUPERADMIN</span>}
+                {esSoloLectura && <span style={{ color: '#FCA5A5', fontWeight: 700 }}>🔒 SOLO LECTURA</span>}
               </div>
             </div>
 
@@ -586,7 +590,6 @@ export default function GestionUsuarios({ setPantalla }) {
                 options={[{ value: '', label: 'Seleccione...' }, ...roles.map((r) => ({ value: String(r.id_rol), label: r.nombre }))]}
               />
 
-              {/* ✅ Planta solo visible/obligatoria para ADMIN_PLANTA */}
               {requiereTerminalEdicion && (
                 <div>
                   <label style={labelS}>📍 Planta / Terminal asignada <span style={{ color: ROJO }}>*</span></label>
@@ -641,6 +644,12 @@ export default function GestionUsuarios({ setPantalla }) {
                     <p style={{ margin: '0 0 12px 0', fontSize: '12px', color: '#92400E', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '6px', padding: '8px' }}>
                       Estos permisos se <strong>suman</strong> a los que ya otorga el rol. Desmarcar no quita accesos heredados del rol.
                     </p>
+
+                    {esSoloLectura && (
+                      <div style={{ marginBottom: '12px', padding: '8px 12px', borderRadius: '6px', background: '#FEE2E2', border: '1px solid #FECACA', fontSize: '12px', color: ROJO, fontWeight: 700 }}>
+                        🔒 Este rol es de <strong>solo lectura</strong>. Los permisos sensibles (marcados con <em>(sensible)</em>) están bloqueados.
+                      </div>
+                    )}
 
                     <input type="text" placeholder="🔍 Buscar permiso..." value={busquedaPermiso} onChange={(e) => setBusquedaPermiso(e.target.value)} style={{ ...inputFiltro, marginBottom: '10px' }} />
 
@@ -715,7 +724,6 @@ export default function GestionUsuarios({ setPantalla }) {
                 required
                 options={[{ value: '', label: 'Seleccione un rol...' }, ...roles.map((r) => ({ value: String(r.id_rol), label: r.nombre }))]}
               />
-              {/* ✅ Planta solo visible/obligatoria para ADMIN_PLANTA */}
               {requiereTerminalCreacion && (
                 <Select
                   label="Planta Asignada (Requerido) *"
