@@ -16,10 +16,12 @@ const AZUL = '#0033A0'
 const AZUL_MEDIO = '#0057D8'
 const CYAN = '#00AEEF'
 const VERDE = '#166534'
+const VERDE_CLARO = '#22C55E'
 const ROJO = '#DC2626'
 const AMARILLO = '#D97706'
 const GRIS = '#6b7280'
 const GRIS_CLARO = '#F1F5F9'
+const GRIS_BORDE = '#E5E7EB'
 
 // ══════════════════════════════════════════════════════════════════
 // SLICER DE FECHA (presets)
@@ -71,7 +73,7 @@ const fmtFechaCorta = (d) => {
   return `${dd}/${m}/${y.slice(2)}`
 }
 
-// Semáforo unificado: umbrales 80 / 40 (coherente con la vista SQL)
+// Semáforo unificado: umbrales 80 / 40
 const barColor = (p) => (p >= 80 ? VERDE : p >= 40 ? AMARILLO : ROJO)
 const semforoEstado = (p) => (p >= 80 ? 'ok' : p >= 40 ? 'atencion' : 'riesgo')
 const SEMAFORO_LABEL = {
@@ -81,9 +83,24 @@ const SEMAFORO_LABEL = {
 }
 const SEMAFORO_COLOR = { ok: VERDE, atencion: AMARILLO, riesgo: ROJO }
 
+// Estado de vigencia de una cuota respecto a hoy
+const estadoVigencia = (fechaInicio, fechaFin) => {
+  const hoy = new Date()
+  hoy.setHours(0, 0, 0, 0)
+  const fin = new Date(fechaFin)
+  fin.setHours(0, 0, 0, 0)
+  const inicio = new Date(fechaInicio)
+  inicio.setHours(0, 0, 0, 0)
+  const diasParaVencer = Math.ceil((fin - hoy) / (1000 * 60 * 60 * 24))
+
+  if (fin < hoy) return { estado: 'vencida', color: ROJO, label: 'Vencida', icono: '🔴' }
+  if (diasParaVencer <= 7) return { estado: 'por_vencer', color: AMARILLO, label: 'Por vencer', icono: '🟡' }
+  if (inicio <= hoy && fin >= hoy) return { estado: 'vigente', color: VERDE_CLARO, label: 'Vigente', icono: '🟢' }
+  return { estado: 'futura', color: AZUL, label: 'Futura', icono: '🔵' }
+}
+
 // ══════════════════════════════════════════════════════════════════
-// ✅ FIX ERROR #310: KpiCard es un COMPONENTE real (no una función
-//    con hooks dentro del render). Ahora soporta hover + activo.
+// COMPONENTE KpiCard (con hover intensificado)
 // ══════════════════════════════════════════════════════════════════
 function KpiCard({ titulo, valor, sub, color, icono, onClick, activo }) {
   const [hover, setHover] = useState(false)
@@ -100,12 +117,13 @@ function KpiCard({ titulo, valor, sub, color, icono, onClick, activo }) {
         boxShadow: activo
           ? `0 0 0 3px ${color}, 0 8px 20px rgba(0,0,0,0.25)`
           : hover
-            ? '0 12px 28px rgba(0,0,0,0.30), 0 4px 8px rgba(0,0,0,0.15)'
+            ? '0 20px 40px rgba(0,0,0,0.35), 0 8px 16px rgba(0,0,0,0.20)'
             : '0 4px 12px rgba(0,0,0,0.15)',
         border: 'none',
-        transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+        borderBottom: hover ? `3px solid rgba(255,255,255,0.9)` : '3px solid transparent',
+        transition: 'all 0.35s cubic-bezier(0.34, 1.56, 0.64, 1)',
         cursor: onClick ? 'pointer' : 'default',
-        transform: hover ? 'translateY(-6px) scale(1.02)' : activo ? 'scale(1.03)' : 'scale(1)',
+        transform: hover ? 'translateY(-12px) scale(1.04)' : activo ? 'scale(1.03)' : 'scale(1)',
         position: 'relative',
         zIndex: hover ? 10 : 1
       }}
@@ -118,7 +136,7 @@ function KpiCard({ titulo, valor, sub, color, icono, onClick, activo }) {
           display: 'grid', placeItems: 'center', fontSize: '13px', fontWeight: 900
         }}>✓</div>
       )}
-      <div style={{ fontSize: '32px', marginBottom: '8px' }}>{icono}</div>
+      <div style={{ fontSize: '36px', marginBottom: '8px', filter: hover ? 'drop-shadow(0 4px 8px rgba(0,0,0,0.3))' : 'none', transition: 'filter 0.35s' }}>{icono}</div>
       <div style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '1px', opacity: 0.9, marginBottom: '8px' }}>
         {titulo}
       </div>
@@ -141,6 +159,7 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
   const [kpis, setKpis] = useState(null)
   const [cargando, setCargando] = useState(true)
   const [expandidos, setExpandidos] = useState({})
+  const [expandidosHistorial, setExpandidosHistorial] = useState({})
   const [ultimaActualizacion, setUltimaActualizacion] = useState(null)
 
   // ── Slicer de fecha ──
@@ -155,8 +174,11 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
   const [filtroProducto, setFiltroProducto] = useState('')
 
   // ── KPIs interactivos ──
-  const [kpiOrden, setKpiOrden] = useState('')     // 'cuota' | 'venta' | ''
-  const [kpiFiltro, setKpiFiltro] = useState('')   // '' | 'stock_neg' | 'sem:ok|atencion|riesgo'
+  const [kpiOrden, setKpiOrden] = useState('')
+  const [kpiFiltro, setKpiFiltro] = useState('')
+
+  // ── Filtro historial ──
+  const [filtroHistorial, setFiltroHistorial] = useState('todas') // todas | vigentes | por_vencer | vencidas | futuras
 
   const aplicarPreset = (id) => {
     setPreset(id)
@@ -180,10 +202,8 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
       let q = supabase
         .from('vw_dashboard_control_stock')
         .select('*')
-        // ✅ FIX: Mostrar cuotas que se solapen con el periodo seleccionado
-        // (no solo las que inician dentro del rango)
-        .gte('fecha_fin', desde)      // fecha_fin >= desde (la cuota termina después del inicio del periodo)
-        .lte('fecha_inicio', hasta)   // fecha_inicio <= hasta (la cuota inicia antes del fin del periodo)
+        .gte('fecha_fin', desde)
+        .lte('fecha_inicio', hasta)
 
       if (filtroTerminal) q = q.eq('terminal_codigo', filtroTerminal)
       if (filtroProveedor) q = q.eq('proveedor', filtroProveedor)
@@ -202,7 +222,7 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
 
   useEffect(() => { cargar() }, [cargar])
 
-  // ── Filtro aplicado por KPI (sobre filas ya cargadas) ──
+  // ── Filtrado por KPI ──
   const filasFiltradas = useMemo(() => {
     let r = filas
     if (kpiFiltro === 'stock_neg') r = r.filter((f) => Number(f.stock_final || 0) < 0)
@@ -218,19 +238,50 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
     return r
   }, [filas, kpiFiltro])
 
-  // ── Ordenamiento aplicado por KPI ──
+  // ── Ordenamiento por KPI ──
   const filasOrdenadas = useMemo(() => {
     if (!kpiOrden) return filasFiltradas
     const campo = kpiOrden === 'cuota' ? 'cuota_total' : 'ventas_totales'
     return [...filasFiltradas].sort((a, b) => Number(b[campo] || 0) - Number(a[campo] || 0))
   }, [filasFiltradas, kpiOrden])
 
-  // ── Alerta de stock negativo (desde las filas, NO desde kpis) ──
+  // ── Alerta de stock negativo ──
   const filasNegativas = useMemo(
     () => filas.filter((f) => Number(f.stock_final || 0) < 0),
     [filas]
   )
   const totalNegativo = filasNegativas.reduce((a, f) => a + Math.abs(Number(f.stock_final || 0)), 0)
+
+  // ── Historial filtrado y ordenado ──
+  const historialOrdenado = useMemo(() => {
+    const hoy = new Date()
+    hoy.setHours(0, 0, 0, 0)
+    return [...filas]
+      .filter((f) => {
+        if (filtroHistorial === 'todas') return true
+        const vig = estadoVigencia(f.fecha_inicio, f.fecha_fin)
+        return vig.estado === filtroHistorial
+      })
+      .sort((a, b) => {
+        // Orden: vigentes → por vencer → futuras → vencidas
+        const orden = { vigente: 0, por_vencer: 1, futura: 2, vencida: 3 }
+        const va = estadoVigencia(a.fecha_inicio, a.fecha_fin)
+        const vb = estadoVigencia(b.fecha_inicio, b.fecha_fin)
+        if (orden[va.estado] !== orden[vb.estado]) return orden[va.estado] - orden[vb.estado]
+        return new Date(b.fecha_inicio || 0) - new Date(a.fecha_inicio || 0)
+      })
+      .slice(0, 15) // Límite de filas
+  }, [filas, filtroHistorial])
+
+  // ── Agrupación de historial por terminal ──
+  const historialPorTerminal = useMemo(() => {
+    const grupos = {}
+    historialOrdenado.forEach((f) => {
+      if (!grupos[f.terminal]) grupos[f.terminal] = []
+      grupos[f.terminal].push(f)
+    })
+    return grupos
+  }, [historialOrdenado])
 
   // ── Chips de filtros activos ──
   const chips = []
@@ -262,6 +313,7 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
     setFiltroProducto('')
     setKpiFiltro('')
     setKpiOrden('')
+    setFiltroHistorial('todas')
     aplicarPreset('mes')
   }
 
@@ -290,6 +342,7 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
   })
 
   const toggle = (key) => setExpandidos((prev) => ({ ...prev, [key]: !prev[key] }))
+  const toggleHistorial = (key) => setExpandidosHistorial((prev) => ({ ...prev, [key]: !prev[key] }))
 
   // ── Gráfico avance por producto ──
   const porProd = {}
@@ -470,14 +523,14 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
           </div>
         )}
 
-        {/* ═══ KPIs INTERACTIVOS (componente KpiCard con hover) ═══ */}
+        {/* ═══ KPIs INTERACTIVOS ═══ */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '24px' }}>
           <KpiCard
             titulo="CUOTA TOTAL"
             valor={fmtGLS(kpis?.cuota_total || 0)}
             sub={`${kpis?.terminales || 0} terminales`}
             color={AZUL}
-            icono="📊"
+            icono="⛽"
             onClick={() => setKpiOrden(kpiOrden === 'cuota' ? '' : 'cuota')}
             activo={kpiOrden === 'cuota'}
           />
@@ -486,7 +539,7 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
             valor={fmtGLS(kpis?.venta_total || 0)}
             sub="facturado"
             color={VERDE}
-            icono="💰"
+            icono="🧾"
             onClick={() => setKpiOrden(kpiOrden === 'venta' ? '' : 'venta')}
             activo={kpiOrden === 'venta'}
           />
@@ -495,7 +548,7 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
             valor={fmtGLS(kpis?.stock_restante || 0)}
             sub={filasNegativas.length > 0 ? `⚠️ ${filasNegativas.length} líneas en déficit` : 'disponible'}
             color={CYAN}
-            icono="📦"
+            icono="🛢️"
             onClick={() => setKpiFiltro(kpiFiltro === 'stock_neg' ? '' : 'stock_neg')}
             activo={kpiFiltro === 'stock_neg'}
           />
@@ -514,7 +567,7 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
           />
         </div>
 
-        {/* ═══ ALERTA DE STOCK NEGATIVO (clicable) ═══ */}
+        {/* ═══ ALERTA DE STOCK NEGATIVO ═══ */}
         {filasNegativas.length > 0 && kpiFiltro !== 'stock_neg' && (
           <Card
             onClick={() => setKpiFiltro('stock_neg')}
@@ -543,7 +596,6 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
 
         {/* ═══ TABLA JERÁRQUICA ═══ */}
         <Card style={{ padding: 0, overflow: 'hidden', marginBottom: '24px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
-          {/* ✅ Título CENTRADO */}
           <div style={{
             padding: '16px 20px',
             background: `linear-gradient(90deg, ${AZUL} 0%, ${AZUL_MEDIO} 100%)`,
@@ -663,29 +715,37 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
                 <thead style={{ background: '#F0F9FF', borderBottom: '2px solid #BAE6FD', position: 'sticky', top: 0 }}>
                   <tr>
-                    {['Terminal', 'Producto', 'Stock Actual', 'Galonaje PVO', 'Stock Final'].map((h) => (
-                      <th key={h} style={{
-                        padding: '10px',
-                        textAlign: (h.includes('Stock') || h.includes('Galonaje')) ? 'right' : 'left',
-                        fontSize: '10px', fontWeight: 800, color: AZUL, textTransform: 'uppercase'
-                      }}>{h}</th>
-                    ))}
+                    <th style={{ padding: '10px', textAlign: 'left', fontSize: '10px', fontWeight: 800, color: AZUL, textTransform: 'uppercase', width: '20%' }}>Terminal</th>
+                    <th style={{ padding: '10px', textAlign: 'left', fontSize: '10px', fontWeight: 800, color: AZUL, textTransform: 'uppercase', width: '25%' }}>Producto</th>
+                    <th style={{ padding: '10px', textAlign: 'center', fontSize: '10px', fontWeight: 800, color: AZUL, textTransform: 'uppercase', width: '18%' }}>Stock Actual</th>
+                    <th style={{ padding: '10px', textAlign: 'center', fontSize: '10px', fontWeight: 800, color: AZUL, textTransform: 'uppercase', width: '17%' }}>Galonaje PVO</th>
+                    <th style={{ padding: '10px', textAlign: 'center', fontSize: '10px', fontWeight: 800, color: AZUL, textTransform: 'uppercase', width: '20%' }}>Stock Final</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filasFiltradas
-                    .filter((f) => f.galonaje_pvo > 0 || f.stock_disponible > 0)
-                    .map((f, i) => (
-                      <tr key={i} style={{ borderBottom: '1px solid #F1F5F9', background: i % 2 ? '#FAFBFC' : 'white' }}>
-                        <td style={{ padding: '8px', fontSize: '11px' }}>{f.terminal}</td>
-                        <td style={{ padding: '8px', fontSize: '11px' }}>{f.producto}</td>
-                        <td style={{ padding: '8px', textAlign: 'right', color: AZUL, fontWeight: 700 }}>{fmtGLS(f.stock_disponible)}</td>
-                        <td style={{ padding: '8px', textAlign: 'right', color: AMARILLO, fontWeight: 700 }}>{fmtGLS(f.galonaje_pvo)}</td>
-                        <td style={{ padding: '8px', textAlign: 'right', fontWeight: 800, color: Number(f.stock_final || 0) < 0 ? ROJO : VERDE }}>
-                          {fmtGLS(f.stock_final)}{Number(f.stock_final || 0) < 0 && ' ⚠️'}
-                        </td>
-                      </tr>
-                    ))}
+                    .filter((f) => f.galonaje_pvo > 0 || f.stock_disponible !== 0)
+                    .map((f, i) => {
+                      const neg = Number(f.stock_final || 0) < 0
+                      const cero = Number(f.stock_final || 0) === 0
+                      const badgeColor = neg ? ROJO : cero ? GRIS : VERDE
+                      const badgeIcono = neg ? '⚠' : cero ? '—' : '✓'
+                      return (
+                        <tr key={i} style={{
+                          borderBottom: '1px solid #F1F5F9',
+                          background: i % 2 ? '#FAFBFC' : 'white'
+                        }}>
+                          <td style={{ padding: '8px', fontSize: '11px', textAlign: 'left' }}>{f.terminal}</td>
+                          <td style={{ padding: '8px', fontSize: '11px', textAlign: 'left' }}>{f.producto}</td>
+                          <td style={{ padding: '8px', textAlign: 'right', color: AZUL, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtGLS(f.stock_disponible)}</td>
+                          <td style={{ padding: '8px', textAlign: 'right', color: AMARILLO, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtGLS(f.galonaje_pvo)}</td>
+                          <td style={{ padding: '8px', textAlign: 'right', fontWeight: 800, color: badgeColor, fontVariantNumeric: 'tabular-nums' }}>
+                            {fmtGLS(f.stock_final)}
+                            <span style={{ marginLeft: '6px', fontSize: '10px', color: badgeColor, fontWeight: 900 }}>{badgeIcono}</span>
+                          </td>
+                        </tr>
+                      )
+                    })}
                 </tbody>
               </table>
             </div>
@@ -707,42 +767,110 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
           </Card>
         </div>
 
-        {/* ═══ HISTORIAL DE STATUS ═══ */}
+        {/* ═══ HISTORIAL DE STATUS DE ASIGNACIÓN ═══ */}
         <Card style={{ padding: 0, overflow: 'hidden', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
           <div style={{ padding: '16px 20px', background: `linear-gradient(90deg, ${AZUL_PROF} 0%, ${AZUL} 100%)`, color: 'white' }}>
             <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 800 }}>📚 Historial de Status de Asignación</h4>
           </div>
-          <div style={{ overflowX: 'auto', maxHeight: '300px' }}>
+
+          {/* Filtros rápidos de historial */}
+          <div style={{ padding: '12px 20px', borderBottom: '1px solid #E5E7EB', display: 'flex', gap: '8px', flexWrap: 'wrap', background: '#FAFBFC' }}>
+            {[
+              { id: 'todas', label: 'Todas', color: GRIS },
+              { id: 'vigente', label: '🟢 Vigentes', color: VERDE_CLARO },
+              { id: 'por_vencer', label: '🟡 Por vencer', color: AMARILLO },
+              { id: 'futura', label: '🔵 Futuras', color: AZUL },
+              { id: 'vencida', label: '🔴 Vencidas', color: ROJO },
+            ].map((f) => (
+              <button key={f.id} onClick={() => setFiltroHistorial(f.id)}
+                style={{
+                  padding: '5px 12px', borderRadius: '14px',
+                  border: `1px solid ${filtroHistorial === f.id ? f.color : '#D1D5DB'}`,
+                  background: filtroHistorial === f.id ? f.color : 'white',
+                  color: filtroHistorial === f.id ? 'white' : '#374151',
+                  fontSize: '11px', fontWeight: 700, cursor: 'pointer', transition: 'all 0.2s'
+                }}>
+                {f.label}
+              </button>
+            ))}
+            <span style={{ marginLeft: 'auto', fontSize: '11px', color: GRIS, alignSelf: 'center', fontWeight: 600 }}>
+              {historialOrdenado.length} registros (máx. 15)
+            </span>
+          </div>
+
+          <div style={{ overflowX: 'auto', maxHeight: '320px' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
-              <thead style={{ background: '#F8FAFC', borderBottom: '2px solid #E5E7EB', position: 'sticky', top: 0 }}>
+              <thead style={{ background: '#F8FAFC', borderBottom: '2px solid #E5E7EB', position: 'sticky', top: 0, zIndex: 1 }}>
                 <tr>
-                  {['Terminal', 'Proveedor', 'Producto', 'Tipo', 'Inicio', 'Fin'].map((h) => (
-                    <th key={h} style={{ padding: '10px', textAlign: 'left', fontSize: '10px', fontWeight: 800, color: AZUL, textTransform: 'uppercase', letterSpacing: '0.5px' }}>{h}</th>
-                  ))}
+                  <th style={{ padding: '10px', textAlign: 'center', fontSize: '10px', fontWeight: 800, color: AZUL, textTransform: 'uppercase', letterSpacing: '0.5px', width: '18%' }}>Terminal</th>
+                  <th style={{ padding: '10px', textAlign: 'center', fontSize: '10px', fontWeight: 800, color: AZUL, textTransform: 'uppercase', letterSpacing: '0.5px', width: '20%' }}>Proveedor</th>
+                  <th style={{ padding: '10px', textAlign: 'center', fontSize: '10px', fontWeight: 800, color: AZUL, textTransform: 'uppercase', letterSpacing: '0.5px', width: '25%' }}>Producto</th>
+                  <th style={{ padding: '10px', textAlign: 'center', fontSize: '10px', fontWeight: 800, color: AZUL, textTransform: 'uppercase', letterSpacing: '0.5px', width: '10%' }}>Tipo</th>
+                  <th style={{ padding: '10px', textAlign: 'center', fontSize: '10px', fontWeight: 800, color: AZUL, textTransform: 'uppercase', letterSpacing: '0.5px', width: '27%' }}>Periodo</th>
+                  <th style={{ padding: '10px', textAlign: 'center', fontSize: '10px', fontWeight: 800, color: AZUL, textTransform: 'uppercase', letterSpacing: '0.5px', width: '10%' }}>Estado</th>
                 </tr>
               </thead>
               <tbody>
-                {filasFiltradas
-                  .slice()
-                  .sort((a, b) => new Date(b.fecha_inicio || 0) - new Date(a.fecha_inicio || 0))
-                  .slice(0, 30)
-                  .map((f, i) => (
-                    <tr key={i} style={{ borderBottom: '1px solid #F1F5F9', background: i % 2 ? '#FAFBFC' : 'white' }}>
-                      <td style={{ padding: '8px', fontSize: '11px' }}>{f.terminal}</td>
-                      <td style={{ padding: '8px', fontSize: '11px' }}>{f.proveedor}</td>
-                      <td style={{ padding: '8px', fontSize: '11px' }}>{f.producto}</td>
-                      <td style={{ padding: '8px', fontSize: '11px' }}>{f.tipo_cuota || '—'}</td>
-                      <td style={{ padding: '8px', fontSize: '11px' }}>{fmtFecha(f.fecha_inicio)}</td>
-                      <td style={{ padding: '8px', fontSize: '11px' }}>{fmtFecha(f.fecha_fin)}</td>
-                    </tr>
-                  ))}
+                {Object.keys(historialPorTerminal).length === 0 ? (
+                  <tr><td colSpan={6} style={{ padding: '40px', textAlign: 'center', color: GRIS }}>Sin registros</td></tr>
+                ) : Object.entries(historialPorTerminal).map(([terminal, filasT]) => {
+                  const kH = `H-${terminal}`
+                  return (
+                    <React.Fragment key={kH}>
+                      <tr onClick={() => toggleHistorial(kH)} style={{
+                        background: expandidosHistorial[kH] ? '#DBEAFE' : '#EFF6FF',
+                        cursor: 'pointer', borderBottom: '1px solid #DBEAFE'
+                      }}>
+                        <td colSpan={6} style={{ padding: '10px 12px', fontWeight: 800, color: AZUL, fontSize: '12px' }}>
+                          {expandidosHistorial[kH] ? '▼' : '▶'} 📍 {terminal}
+                          <span style={{ marginLeft: '10px', fontSize: '10px', fontWeight: 600, color: GRIS }}>
+                            ({filasT.length} {filasT.length === 1 ? 'cuota' : 'cuotas'})
+                          </span>
+                        </td>
+                      </tr>
+                      {expandidosHistorial[kH] && filasT.map((f, i) => {
+                        const vig = estadoVigencia(f.fecha_inicio, f.fecha_fin)
+                        const periodo = `${fmtFechaCorta(f.fecha_inicio)} → ${fmtFechaCorta(f.fecha_fin)}`
+                        return (
+                          <tr key={`${kH}-${i}`} style={{
+                            borderBottom: '1px solid #F1F5F9',
+                            background: i % 2 ? '#FAFBFC' : 'white'
+                          }}>
+                            <td style={{ padding: '8px', textAlign: 'center', fontSize: '11px' }}>{f.terminal}</td>
+                            <td style={{ padding: '8px', textAlign: 'center', fontSize: '11px' }}>{f.proveedor}</td>
+                            <td style={{ padding: '8px', textAlign: 'center', fontSize: '11px' }}>{f.producto}</td>
+                            <td style={{ padding: '8px', textAlign: 'center', fontSize: '11px' }}>{f.tipo_cuota || '—'}</td>
+                            <td style={{ padding: '8px', textAlign: 'center', fontSize: '11px', fontVariantNumeric: 'tabular-nums' }}>{periodo}</td>
+                            <td style={{ padding: '8px', textAlign: 'center', fontSize: '11px' }}>
+                              <span style={{
+                                display: 'inline-block',
+                                padding: '2px 8px',
+                                borderRadius: '10px',
+                                background: `${vig.color}22`,
+                                color: vig.color,
+                                fontWeight: 700,
+                                fontSize: '10px',
+                                border: `1px solid ${vig.color}44`
+                              }}>
+                                {vig.icono} {vig.label}
+                              </span>
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </React.Fragment>
+                  )
+                })}
               </tbody>
             </table>
           </div>
         </Card>
       </div>
 
-      <style>{`@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }`}</style>
+      <style>{`
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+        td, th { font-variant-numeric: tabular-nums; }
+      `}</style>
     </div>
   )
 }
