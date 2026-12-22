@@ -340,10 +340,10 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
               🏭 Planta
             </div>
             <select value={filtroPlanta} onChange={(e) => { setFiltroPlanta(e.target.value); setPagina(1) }}
-              style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #D1D5DB', fontSize: '13px', background: 'white' }}>
-              <option value="">Todas</option>
+              style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #D1D5DB', fontSize: '13px', background: 'white', color: '#111827' }}>
+              <option value="" style={{ color: '#111827', background: 'white' }}>Todas</option>
               {[...new Set(filas.map(f => f.planta).filter(Boolean))].sort().map(p => (
-                <option key={p} value={p}>{p}</option>
+                <option key={p} value={p} style={{ color: '#111827', background: 'white' }}>{p}</option>
               ))}
             </select>
           </Card>
@@ -354,10 +354,10 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
               🤝 Proveedor
             </div>
             <select value={filtroProveedor} onChange={(e) => { setFiltroProveedor(e.target.value); setPagina(1) }}
-              style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #D1D5DB', fontSize: '13px', background: 'white' }}>
-              <option value="">Todos</option>
+              style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #D1D5DB', fontSize: '13px', background: 'white', color: '#111827' }}>
+              <option value="" style={{ color: '#111827', background: 'white' }}>Todos</option>
               {[...new Set(filas.map(f => f.proveedor).filter(Boolean))].sort().map(p => (
-                <option key={p} value={p}>{p}</option>
+                <option key={p} value={p} style={{ color: '#111827', background: 'white' }}>{p}</option>
               ))}
             </select>
           </Card>
@@ -423,7 +423,7 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
 
           {/* Slider de Fecha */}
           <Card style={{ padding: '16px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
-            <div style={{ fontSize: '12px', fontWeight: 700, color: AZUL, marginBottom: '10px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+            <div style={{ fontSize: '12px', fontWeight: 700, color: AZUL, marginBottom: '10px', textTransform: 'uppercase', letterSpacing: '0.5px', textAlign: 'center' }}>
               📅 Rango de fechas
             </div>
 
@@ -449,7 +449,7 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
                 </div>
 
                 {/* Presets */}
-                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '8px' }}>
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '8px', justifyContent: 'center' }}>
                   {[
                     { id: 'hoy', label: 'Hoy' },
                     { id: 'ayer', label: 'Ayer' },
@@ -510,9 +510,9 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
               <div>
                 <label style={{ fontSize: '11px', fontWeight: 700, color: AZUL, display: 'block', marginBottom: '4px', textTransform: 'uppercase' }}>⛽ Producto</label>
                 <select value={filtroProducto} onChange={(e) => { setFiltroProducto(e.target.value); setPagina(1) }}
-                  style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '13px' }}>
-                  <option value="">Todos</option>
-                  {[...new Set(filas.map(f => f.producto).filter(Boolean))].sort().map(p => <option key={p} value={p}>{p}</option>)}
+                  style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '13px', background: 'white', color: '#111827' }}>
+                  <option value="" style={{ color: '#111827', background: 'white' }}>Todos</option>
+                  {[...new Set(filas.map(f => f.producto).filter(Boolean))].sort().map(p => <option key={p} value={p} style={{ color: '#111827', background: 'white' }}>{p}</option>)}
                 </select>
               </div>
               <div>
@@ -525,7 +525,7 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
                 <Boton variante="outline" onClick={cargar}>🔄</Boton>
                 <Boton variante="primary" onClick={() => {
                   const csv = ['Planta,Proveedor,Asesor,Producto,Galonaje,Cliente,Placa Cisterna,Placa PVO,Match,SCOP,Estado SCOP,Fecha OD',
-                    ...filasOrdenadas.map(f => `${f.planta},${f.proveedor || ''},${f.asesor || ''},${f.producto},${f.galonaje},${f.cliente || ''},${f.placa_cisterna || ''},${f.placa_pvo || ''},${f.match_placas || ''},${f.nro_scop || ''},${f.estado_scop || ''},${fmtFecha(f.fecha_od)}`)
+                    ...filasOrdenadas.map(f => `${f.planta},${f.proveedor || ''},${f.asesor || ''},${f.producto},${f.galonaje},${f.cliente || ''},${f.placa_cisterna || ''},${f.placa_pvo || ''},${f.match_placas || ''},${f.nro_scop || ''},${f.estado_scop || ''},${fmtFecha(f.fecha_od || f.fecha_orden_entrega || f.fecha_registro)}`)
                   ].join('\n')
                   const blob = new Blob(['\ufeff' + csv], { type: 'text/csv' })
                   const a = document.createElement('a')
@@ -650,7 +650,7 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
           {/* Controles de paginación */}
           <div style={{ padding: '10px 20px', background: '#F8FAFC', borderBottom: '1px solid #E5E7EB', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '12px', fontSize: '12px' }}>
             <select value={filasPorPagina} onChange={(e) => { setFilasPorPagina(Number(e.target.value)); setPagina(1) }}
-              style={{ padding: '4px 8px', borderRadius: '4px', border: '1px solid #D1D5DB', fontSize: '12px' }}>
+              style={{ padding: '4px 8px', borderRadius: '4px', border: '1px solid #D1D5DB', fontSize: '12px', color: '#111827' }}>
               <option value={25}>25 / página</option>
               <option value={50}>50 / página</option>
               <option value={100}>100 / página</option>
@@ -691,6 +691,8 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
                     const matchBadge = getMatchBadge(f.match_placas)
                     const estadoBadge = getEstadoBadge(f.estado_scop)
                     const scopValido = f.nro_scop && String(f.nro_scop).length === 11
+                    // ✅ FIX 2: fallback para FECHA OD
+                    const fechaOD = f.fecha_od || f.fecha_orden_entrega || f.fecha_registro
                     const cell = {
                       padding: '8px 6px',
                       borderRight: '1px solid #F1F5F9',
@@ -723,7 +725,7 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
                         <td style={{ ...cell, textAlign: 'center' }}>
                           <span style={{ background: estadoBadge.bg, color: estadoBadge.color, padding: '3px 6px', borderRadius: '4px', fontSize: '10px', fontWeight: 700, whiteSpace: 'nowrap' }}>{estadoBadge.label}</span>
                         </td>
-                        <td style={{ ...cell, textAlign: 'center', fontSize: '10px' }}>{fmtFecha(f.fecha_od)}</td>
+                        <td style={{ ...cell, textAlign: 'center', fontSize: '10px' }}>{fmtFecha(fechaOD)}</td>
                       </tr>
                     )
                   })
@@ -743,7 +745,12 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
         </Card>
       </div>
 
-      <style>{`@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }`}</style>
+      {/* ═══ ESTILOS GLOBALES ═══ */}
+      <style>{`
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+        /* ✅ FIX 1: fuerza color oscuro en todos los selects y opciones */
+        select, select option { color: #111827 !important; background: white !important; }
+      `}</style>
     </div>
   )
 }
