@@ -67,14 +67,14 @@ const MODS_COMERCIAL = ['mod_repositorio', 'mod_precios', 'mod_stock'];
 
 export const PERMISOS_POR_ROL = {
   [ROLES.ADMIN_SISTEMA]:        ['*'],
-  [ROLES.ADMIN_PLANTA]:         MODS_OPERACION,
-  [ROLES.JEFE_OPERACIONES]:     MODS_OPERACION,
-  [ROLES.ANALISTA_OPERACIONES]: MODS_OPERACION,
-  [ROLES.ASESOR_COMERCIAL]:     MODS_COMERCIAL,
-  [ROLES.ANALISTA_COMERCIAL]:   MODS_COMERCIAL,
-  [ROLES.JEFE_COMERCIAL]:       MODS_COMERCIAL,
-  [ROLES.JEFE_PRICING]:         MODS_COMERCIAL,
-  [ROLES.AUDITOR]:              MODS_COMERCIAL,
+  [ROLES.ADMIN_PLANTA]:         [...MODS_OPERACION, 'visualizar_precios', 'cotizar'],
+  [ROLES.JEFE_OPERACIONES]:     [...MODS_OPERACION, 'visualizar_precios', 'cotizar', 'grafico_tendencias'],
+  [ROLES.ANALISTA_OPERACIONES]: [...MODS_OPERACION, 'visualizar_precios', 'cotizar', 'grafico_tendencias', 'historial_cotizaciones'],
+  [ROLES.ASESOR_COMERCIAL]:     [...MODS_COMERCIAL, 'visualizar_precios', 'cotizar'],
+  [ROLES.ANALISTA_COMERCIAL]:   [...MODS_COMERCIAL, 'visualizar_precios', 'cotizar', 'historial_cotizaciones'],
+  [ROLES.JEFE_COMERCIAL]:       [...MODS_COMERCIAL, 'visualizar_precios', 'cotizar', 'grafico_tendencias', 'historial_cotizaciones'],
+  [ROLES.JEFE_PRICING]:         [...MODS_COMERCIAL, 'visualizar_precios', 'cargar_precios', 'cotizar', 'grafico_tendencias', 'historial_cotizaciones', 'auditoria_precios'],
+  [ROLES.AUDITOR]:              [...MODS_COMERCIAL, 'visualizar_precios', 'historial_cotizaciones', 'auditoria_precios'],
   [ROLES.JEFE_PROYECTO]:        [],
 };
 
@@ -139,6 +139,12 @@ export const CATALOGO_PERMISOS = [
     icono: '💰',
     permisos: [
       { key: 'mod_precios', label: 'Acceso al módulo Precios', desc: 'Listas de precios, topes y cotizaciones.' },
+      { key: 'visualizar_precios', label: 'Visualizar Listas & Topes', desc: 'Ver, comparar y descargar archivos Excel.' },
+      { key: 'cargar_precios', label: 'Cargar Nueva Lista & Topes', desc: 'Sube y previsualiza archivos Excel.', sensible: true },
+      { key: 'grafico_tendencias', label: 'Gráfico de Tendencias', desc: 'Evolución histórica desde la base de datos.' },
+      { key: 'cotizar', label: 'Cotizar', desc: 'Genera cotizaciones con precios y topes vigentes.' },
+      { key: 'historial_cotizaciones', label: 'Historial de Cotizaciones', desc: 'Consulta y elimina cotizaciones guardadas.' },
+      { key: 'auditoria_precios', label: 'Auditoría General', desc: 'Historial de cambios.', sensible: true },
     ],
   },
   {
@@ -162,6 +168,7 @@ export const CATALOGO_PERMISOS = [
 // 7) PANTALLAS DE ACCESO
 // ══════════════════════════════════════════════════════════════════
 const PANTALLAS_ACCESO = {
+  // Tarjetas del lobby
   precintos_menu:     { modulo: 'PRECINTOS',   roles: ACCESO_LOBBY.PRECINTOS,   permiso: 'mod_precintos' },
   repositorio:        { modulo: 'REPOSITORIO', roles: ACCESO_LOBBY.REPOSITORIO, permiso: 'mod_repositorio' },
   catalogos:          { modulo: 'CATALOGOS',   roles: ACCESO_LOBBY.CATALOGOS,   permiso: 'mod_catalogos' },
@@ -169,6 +176,8 @@ const PANTALLAS_ACCESO = {
   precios_menu:       { modulo: 'PRECIOS',     roles: ACCESO_LOBBY.PRECIOS,     permiso: 'mod_precios' },
   stock_menu:         { modulo: 'STOCK',       roles: ACCESO_LOBBY.STOCK,       permiso: 'mod_stock' },
   'cambiar-password': { roles: [] },
+
+  // Sub-pantallas de Precintos (solo admin por rol; resto por permiso extra)
   lotes:             { modulo: 'PRECINTOS', roles: [ROLES.ADMIN_SISTEMA], permiso: 'lotes' },
   admin:             { modulo: 'PRECINTOS', roles: [ROLES.ADMIN_SISTEMA], permiso: 'viajes' },
   excepciones:       { modulo: 'PRECINTOS', roles: [ROLES.ADMIN_SISTEMA], permiso: 'viajes' },
@@ -181,12 +190,22 @@ const PANTALLAS_ACCESO = {
   bitacora:          { modulo: 'PRECINTOS', roles: [ROLES.ADMIN_SISTEMA], permiso: 'bitacora' },
   plantas:           { modulo: 'PRECINTOS', roles: [ROLES.ADMIN_SISTEMA], permiso: 'plantas' },
   respaldos:         { modulo: 'PRECINTOS', roles: [ROLES.ADMIN_SISTEMA], permiso: 'respaldos' },
+
+  // Sub-pantallas de Precios (granulares)
+  visualizar_precios:    { modulo: 'PRECIOS', roles: [ROLES.ADMIN_SISTEMA], permiso: 'visualizar_precios' },
+  cargar_precios:        { modulo: 'PRECIOS', roles: [ROLES.ADMIN_SISTEMA], permiso: 'cargar_precios' },
+  grafico_tendencias:    { modulo: 'PRECIOS', roles: [ROLES.ADMIN_SISTEMA], permiso: 'grafico_tendencias' },
+  cotizar:               { modulo: 'PRECIOS', roles: [ROLES.ADMIN_SISTEMA], permiso: 'cotizar' },
+  historial_cotizaciones:{ modulo: 'PRECIOS', roles: [ROLES.ADMIN_SISTEMA], permiso: 'historial_cotizaciones' },
+  auditoria_precios:     { modulo: 'PRECIOS', roles: [ROLES.ADMIN_SISTEMA], permiso: 'auditoria_precios' },
 };
 
 export const PANTALLAS_CON_NAVBAR = [
   'lotes', 'admin', 'excepciones', 'precintos', 'dashboard',
   'reportes', 'visualizar_viajes', 'bitacora', 'conciliacion', 'proyeccion',
   'plantas', 'respaldos',
+  'visualizar_precios', 'cargar_precios', 'grafico_tendencias',
+  'cotizar', 'historial_cotizaciones', 'auditoria_precios',
 ];
 
 // ══════════════════════════════════════════════════════════════════
