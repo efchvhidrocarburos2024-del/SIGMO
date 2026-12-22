@@ -16,7 +16,7 @@ export const ROLES = {
   ANALISTA_COMERCIAL: 'analista_comercial',
   JEFE_COMERCIAL: 'jefe_comercial',
   AUDITOR: 'auditor',
-  JEFE_PROYECTO: 'jefe_proyecto', // legacy: sin acceso por defecto (no existe en tabla roles)
+  JEFE_PROYECTO: 'jefe_proyecto',
   JEFE_PRICING: 'jefe_pricing',
 };
 
@@ -34,12 +34,7 @@ export const esRolSoloLectura = (rol) =>
   ROLES_SOLO_LECTURA.includes((rol || '').toLowerCase());
 
 // ══════════════════════════════════════════════════════════════════
-// 3) ACCESO AL LOBBY (tarjetas de módulo) — REGLAS DEL USUARIO
-//    ADMIN_SISTEMA está implícito en todas (por esSuperAdmin).
-//    Precintos : admin_planta, jefe_operaciones, analista_operaciones
-//    Repositorio/Precios/Stock : + asesor, analista_comercial,
-//                                jefe_comercial, jefe_pricing, auditor
-//    Catálogos/Usuarios : SOLO admin_sistema
+// 3) ACCESO AL LOBBY (tarjetas de módulo)
 // ══════════════════════════════════════════════════════════════════
 export const ACCESO_LOBBY = {
   PRECINTOS: [
@@ -66,9 +61,6 @@ export const ACCESO_LOBBY = {
 
 // ══════════════════════════════════════════════════════════════════
 // 4) PERMISOS HEREDADOS POR ROL (lo que el modal marca "HEREDADO")
-//    = acceso a los MÓDULOS del rol. Los sub-menus NO se heredan:
-//      se activan como permiso extra desde Gestión de Usuarios.
-//    ADMIN_SISTEMA => '*' (acceso total, el modal lo trata aparte).
 // ══════════════════════════════════════════════════════════════════
 const MODS_OPERACION = ['mod_precintos', 'mod_repositorio', 'mod_precios', 'mod_stock'];
 const MODS_COMERCIAL = ['mod_repositorio', 'mod_precios', 'mod_stock'];
@@ -82,14 +74,30 @@ export const PERMISOS_POR_ROL = {
   [ROLES.ANALISTA_COMERCIAL]:   MODS_COMERCIAL,
   [ROLES.JEFE_COMERCIAL]:       MODS_COMERCIAL,
   [ROLES.JEFE_PRICING]:         MODS_COMERCIAL,
-  [ROLES.AUDITOR]:              MODS_COMERCIAL, // solo lectura (ver ROLES_SOLO_LECTURA)
+  [ROLES.AUDITOR]:              MODS_COMERCIAL,
   [ROLES.JEFE_PROYECTO]:        [],
 };
 
 // ══════════════════════════════════════════════════════════════════
-// 5) CATÁLOGO DE PERMISOS ADICIONALES (checklist del modal)
-//    ADITIVOS: se suman al rol; nunca lo restringen.
-//    'sensible': true => bloqueado en roles de solo lectura (AUDITOR).
+// 5) PERMISOS PRECINTOS (legacy — usado por MenuPrecintos, VisualizarViajes, etc.)
+// ══════════════════════════════════════════════════════════════════
+export const PERMISOS_PRECINTOS = {
+  LOTES: [ROLES.ADMIN_SISTEMA, ROLES.ANALISTA_OPERACIONES, ROLES.JEFE_OPERACIONES, ROLES.JEFE_PROYECTO],
+  VIAJES: [ROLES.ADMIN_SISTEMA, ROLES.ADMIN_PLANTA],
+  EXCEPCIONES: [ROLES.ADMIN_SISTEMA, ROLES.ADMIN_PLANTA],
+  PRECINTOS: [ROLES.ADMIN_SISTEMA, ROLES.ADMIN_PLANTA, ROLES.ANALISTA_OPERACIONES, ROLES.JEFE_OPERACIONES, ROLES.AUDITOR, ROLES.JEFE_PROYECTO],
+  DASHBOARD: [ROLES.ADMIN_SISTEMA, ROLES.AUDITOR, ROLES.ANALISTA_OPERACIONES, ROLES.JEFE_OPERACIONES, ROLES.JEFE_PROYECTO, ROLES.ADMIN_PLANTA],
+  REPORTES: [ROLES.ADMIN_SISTEMA, ROLES.AUDITOR, ROLES.ANALISTA_OPERACIONES, ROLES.JEFE_OPERACIONES, ROLES.JEFE_PROYECTO, ROLES.ADMIN_PLANTA],
+  VISUALIZAR_VIAJES: [ROLES.ADMIN_SISTEMA, ROLES.AUDITOR, ROLES.ANALISTA_OPERACIONES, ROLES.JEFE_OPERACIONES, ROLES.JEFE_PROYECTO, ROLES.ADMIN_PLANTA],
+  CONCILIACION: [ROLES.ADMIN_SISTEMA, ROLES.JEFE_PROYECTO, ROLES.ANALISTA_OPERACIONES, ROLES.JEFE_OPERACIONES],
+  PROYECCION: [ROLES.ADMIN_SISTEMA, ROLES.JEFE_PROYECTO, ROLES.JEFE_OPERACIONES, ROLES.ANALISTA_OPERACIONES],
+  BITACORA: [ROLES.ADMIN_SISTEMA, ROLES.AUDITOR, ROLES.JEFE_OPERACIONES, ROLES.JEFE_PROYECTO],
+  PLANTAS: [ROLES.ADMIN_SISTEMA],
+  RESPALDOS: [ROLES.ADMIN_SISTEMA],
+};
+
+// ══════════════════════════════════════════════════════════════════
+// 6) CATÁLOGO DE PERMISOS ADICIONALES (checklist del modal)
 // ══════════════════════════════════════════════════════════════════
 export const CATALOGO_PERMISOS = [
   {
@@ -151,24 +159,16 @@ export const CATALOGO_PERMISOS = [
 ];
 
 // ══════════════════════════════════════════════════════════════════
-// 6) PANTALLAS INTERNAS — cada una declara su MÓDULO PADRE.
-//    Regla de acceso: superadmin => todo. Para el resto se exige:
-//      (a) acceso al módulo padre (rol en ACCESO_LOBBY o permiso mod_*)
-//      (b) Y (rol en config.roles  OR  permiso extra config.permiso).
-//    Las sub-pantallas de Precintos usan roles=[ADMIN_SISTEMA] para que
-//    solo se habiliten vía permiso extra (tu regla de negocio).
+// 7) PANTALLAS DE ACCESO
 // ══════════════════════════════════════════════════════════════════
 const PANTALLAS_ACCESO = {
-  // ── Tarjetas del lobby ──
-  precintos_menu: { modulo: 'PRECINTOS',   roles: ACCESO_LOBBY.PRECINTOS,   permiso: 'mod_precintos' },
-  repositorio:    { modulo: 'REPOSITORIO', roles: ACCESO_LOBBY.REPOSITORIO, permiso: 'mod_repositorio' },
-  catalogos:      { modulo: 'CATALOGOS',   roles: ACCESO_LOBBY.CATALOGOS,   permiso: 'mod_catalogos' },
-  usuarios:       { modulo: 'CATALOGOS',   roles: ACCESO_LOBBY.CATALOGOS,   permiso: 'mod_usuarios' },
-  precios_menu:   { modulo: 'PRECIOS',     roles: ACCESO_LOBBY.PRECIOS,     permiso: 'mod_precios' },
-  stock_menu:     { modulo: 'STOCK',       roles: ACCESO_LOBBY.STOCK,       permiso: 'mod_stock' },
-  'cambiar-password': { roles: [] }, // siempre accesible
-
-  // ── Sub-pantallas de Precintos (solo admin por rol; resto por permiso extra) ──
+  precintos_menu:     { modulo: 'PRECINTOS',   roles: ACCESO_LOBBY.PRECINTOS,   permiso: 'mod_precintos' },
+  repositorio:        { modulo: 'REPOSITORIO', roles: ACCESO_LOBBY.REPOSITORIO, permiso: 'mod_repositorio' },
+  catalogos:          { modulo: 'CATALOGOS',   roles: ACCESO_LOBBY.CATALOGOS,   permiso: 'mod_catalogos' },
+  usuarios:           { modulo: 'CATALOGOS',   roles: ACCESO_LOBBY.CATALOGOS,   permiso: 'mod_usuarios' },
+  precios_menu:       { modulo: 'PRECIOS',     roles: ACCESO_LOBBY.PRECIOS,     permiso: 'mod_precios' },
+  stock_menu:         { modulo: 'STOCK',       roles: ACCESO_LOBBY.STOCK,       permiso: 'mod_stock' },
+  'cambiar-password': { roles: [] },
   lotes:             { modulo: 'PRECINTOS', roles: [ROLES.ADMIN_SISTEMA], permiso: 'lotes' },
   admin:             { modulo: 'PRECINTOS', roles: [ROLES.ADMIN_SISTEMA], permiso: 'viajes' },
   excepciones:       { modulo: 'PRECINTOS', roles: [ROLES.ADMIN_SISTEMA], permiso: 'viajes' },
@@ -190,16 +190,15 @@ export const PANTALLAS_CON_NAVBAR = [
 ];
 
 // ══════════════════════════════════════════════════════════════════
-// 7) FUNCIONES DE CONTROL (blindadas + cortocircuito superadmin)
+// 8) FUNCIONES DE CONTROL (blindadas + cortocircuito superadmin)
 // ══════════════════════════════════════════════════════════════════
 export const puedeAccederPantalla = (pantalla, rol, permisos = []) => {
   if (!pantalla) return true;
-  if (esSuperAdmin(rol)) return true;                 // acceso total, incluso futuro
+  if (esSuperAdmin(rol)) return true;
   const config = PANTALLAS_ACCESO[pantalla];
   if (!config) return false;
   const perms = permisos || [];
 
-  // (a) el módulo padre debe estar habilitado para el rol (o por permiso mod_*)
   if (config.modulo) {
     const listaModulo = ACCESO_LOBBY[config.modulo] || [];
     const tieneModulo =
@@ -207,7 +206,6 @@ export const puedeAccederPantalla = (pantalla, rol, permisos = []) => {
       perms.includes('mod_' + config.modulo.toLowerCase());
     if (!tieneModulo) return false;
   }
-  // (b) acceso a la pantalla concreta
   if ((config.roles || []).includes(rol)) return true;
   if (config.permiso && perms.includes(config.permiso)) return true;
   return false;

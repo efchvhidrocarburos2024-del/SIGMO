@@ -7,13 +7,11 @@
 // ADMIN_SISTEMA es superadmin: tiene todo por cortocircuito.
 // ============================================================
 
+import { supabase } from '../supabase'
 import { esSuperAdmin, ROLES, ROLES_SOLO_LECTURA } from './permisos'
 
 // ══════════════════════════════════════════════════════════════════
 // 1) ROLES CON PERMISOS SENSIBLES DE STOCK
-//    Por defecto: SOLO ADMIN_SISTEMA. Los demás roles acceden a
-//    editar/otorgar/anular/reasignar/global únicamente si tienen
-//    el permiso extra correspondiente (checklist de Gestión Usuarios).
 // ══════════════════════════════════════════════════════════════════
 export const ROLES_EDICION_STOCK = [ROLES.ADMIN_SISTEMA]
 export const ROLES_OTORGA_STOCK = [ROLES.ADMIN_SISTEMA]
@@ -23,11 +21,6 @@ export const ROLES_DASHBOARD_GLOBAL = [ROLES.ADMIN_SISTEMA, ROLES.ANALISTA_OPERA
 
 // ══════════════════════════════════════════════════════════════════
 // 2) CHECK DE PERMISOS (con cortocircuito superadmin)
-//    Firma: puedeStock(permisosUsuario, rolUsuario, permisoClave, rolesBase=[])
-//    Devuelve true si:
-//      - el rol es ADMIN_SISTEMA, O
-//      - el rol está en rolesBase, O
-//      - el permisoClave está en permisosUsuario
 // ══════════════════════════════════════════════════════════════════
 export const puedeStock = (permisos, rol, permisoClave = '', rolesBase = []) => {
   if (esSuperAdmin(rol)) return true
@@ -64,7 +57,6 @@ export const fmtFechaCorta = (iso) => {
 
 // ══════════════════════════════════════════════════════════════════
 // 4) CÁLCULO DE DISPONIBLE
-//    disponible = cantidad + reasignada + adicional + adelanto
 // ══════════════════════════════════════════════════════════════════
 export const calcularDisponible = (cuota) => {
   if (!cuota) return 0
@@ -179,3 +171,39 @@ export const selectStyle = {
   backgroundColor: 'white', color: 'black'
 }
 export const optionStyle = { backgroundColor: 'white', color: 'black' }
+
+// ══════════════════════════════════════════════════════════════════
+// 12) ESTILOS DE TABLA (legacy — usados por TablaRegistros.jsx)
+// ══════════════════════════════════════════════════════════════════
+export const thS = {
+  padding: '14px',
+  fontSize: '11px',
+  fontWeight: 800,
+  textTransform: 'uppercase',
+  letterSpacing: '0.5px',
+  textAlign: 'left',
+}
+export const tdS = {
+  padding: '14px',
+  fontSize: '13px',
+}
+
+// ══════════════════════════════════════════════════════════════════
+// 13) CONSULTA DE ADELANTOS PENDIENTES (legacy — usado por AvisoAdelantosPendientes.jsx)
+// ══════════════════════════════════════════════════════════════════
+export const obtenerAdelantosPendientes = async (idCuota) => {
+  try {
+    const { data, error } = await supabase
+      .from('cuotas_movimientos_proveedor')
+      .select('*')
+      .eq('id_cuota', idCuota)
+      .eq('tipo', 'ADELANTO')
+      .eq('estado', 'pendiente')
+      .order('created_at', { ascending: false })
+    if (error) throw error
+    return data || []
+  } catch (e) {
+    console.error('Error al obtener adelantos pendientes:', e)
+    return []
+  }
+}
