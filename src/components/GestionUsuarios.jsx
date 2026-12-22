@@ -45,7 +45,7 @@ const normalizarPermisos = (extra) => {
 }
 
 const fmtFechaHora = (iso) => {
-  if (!iso) return null
+  if (!iso) return '—'
   try { return new Date(iso).toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'short' }) }
   catch { return String(iso) }
 }
@@ -134,22 +134,34 @@ export default function GestionUsuarios({ setPantalla }) {
   const [nuevaPlanta, setNuevaPlanta] = useState('')
   const [creando, setCreando] = useState(false)
 
-  // ── Carga de datos ──
+  // ════════════════════════════════════════════════════════════════
+  // ✅ FIX 1: Carga de datos sin roles.permisos (esa columna no existe)
+  // ════════════════════════════════════════════════════════════════
   const cargarDatos = useCallback(async () => {
     setCargando(true)
-    const { data: usrs, error: errUsrs } = await supabase
-      .from('usuarios')
-      .select('*, roles(id_rol, codigo, nombre, permisos), plantas(id_planta, nombre, codigo)')
-      .order('nombre_completo')
+    try {
+      // ⚠️ NO seleccionar roles.permisos: esa columna no existe en tu tabla roles.
+      const { data: usrs, error: errUsrs } = await supabase
+        .from('usuarios')
+        .select('*, roles(id_rol, codigo, nombre), plantas(id_planta, nombre, codigo)')
+        .order('nombre_completo')
 
-    const { data: rls } = await supabase.from('roles').select('*').order('nombre')
-    const { data: plnts } = await supabase.from('plantas').select('*').eq('activo', true).order('nombre')
+      if (errUsrs) throw errUsrs
 
-    if (errUsrs) { toast.error('Error al cargar usuarios'); console.error(errUsrs) }
-    else setUsuarios(usrs || [])
-    if (rls) setRoles(rls)
-    if (plnts) setPlantas(plnts)
-    setCargando(false)
+      const [{ data: rls }, { data: plnts }] = await Promise.all([
+        supabase.from('roles').select('*').order('nombre'),
+        supabase.from('plantas').select('*').eq('activo', true).order('nombre'),
+      ])
+
+      setUsuarios(usrs || [])
+      setRoles(rls || [])
+      setPlantas(plnts || [])
+    } catch (e) {
+      console.error('Error al cargar usuarios:', e)
+      toast.error('Error al cargar usuarios: ' + (e?.message || 'desconocido'))
+    } finally {
+      setCargando(false)
+    }
   }, [])
 
   useEffect(() => { cargarDatos() }, [cargarDatos])
@@ -179,10 +191,7 @@ export default function GestionUsuarios({ setPantalla }) {
     activos: usuarios.filter((u) => u.activo !== false).length,
     inactivos: usuarios.filter((u) => u.activo === false).length,
     sinRol: usuarios.filter((u) => !u.roles?.codigo).length,
-    dormidos: usuarios.filter((u) => {
-      const d = diasDesde(u.ultimo_acceso || u.last_sign_in_at)
-      return d !== null && d > 90
-    }).length,
+    dormidos: 0, // No hay columna ultimo_acceso en la tabla usuarios
   }), [usuarios])
 
   // ── Derivados del modal ──
@@ -198,17 +207,12 @@ export default function GestionUsuarios({ setPantalla }) {
   const requiereTerminalEdicion = ROLES_REQUIEREN_TERMINAL.includes((rolEdicionCodigo || '').toLowerCase())
   const requiereTerminalCreacion = ROLES_REQUIEREN_TERMINAL.includes((rolCreacionCodigo || '').toLowerCase())
 
-  // ✅ Permisos heredados: usa PERMISOS_POR_ROL de permisos.js
+  // ════════════════════════════════════════════════════════════════
+  // ✅ FIX 2: Permisos heredados SOLO desde PERMISOS_POR_ROL
+  // ════════════════════════════════════════════════════════════════
   const permisosHeredados = useMemo(() => {
     const rolObj = roles.find((r) => String(r.id_rol) === String(formRol))
     if (!rolObj) return []
-    // Si la tabla roles tiene columna `permisos` (array) y está poblada, úsala
-    if (Array.isArray(rolObj.permisos) && rolObj.permisos.length) {
-      if (rolObj.permisos.includes('*')) return CATALOGO_PERMISOS.flatMap((g) => g.permisos)
-      const set = new Set(rolObj.permisos)
-      return CATALOGO_PERMISOS.flatMap((g) => g.permisos).filter((p) => set.has(p.key))
-    }
-    // Fallback: PERMISOS_POR_ROL del archivo permisos.js
     const claves = PERMISOS_POR_ROL[(rolObj.codigo || '').toLowerCase()] || []
     if (claves.includes('*')) return CATALOGO_PERMISOS.flatMap((g) => g.permisos)
     const set = new Set(claves)
@@ -235,7 +239,6 @@ export default function GestionUsuarios({ setPantalla }) {
     [formPermisos, clavesHeredadas]
   )
 
-  // ✅ Rol en edición es de solo lectura (AUDITOR)
   const esSoloLectura = esRolSoloLectura(rolEdicionCodigo)
 
   // ── Handlers modal editar ──
@@ -307,18 +310,6 @@ export default function GestionUsuarios({ setPantalla }) {
 
       if (error) throw error
       if (!data || data.length === 0) throw new Error('No se pudo actualizar. Revisa las políticas RLS en Supabase.')
-
-      try {
-        const { data: { user } } = await supabase.auth.getUser()
-        await supabase.from('usuarios_auditoria').insert({
-          id_usuario: usuarioEditando.id_usuario,
-          accion: 'ACTUALIZACION',
-          detalle: `Rol: ${usuarioEditando.roles?.codigo || 'SIN ROL'} → ${rolEdicionCodigo || 'SIN ROL'} · Activo: ${formActivo ? 'sí' : 'no'} · Permisos extra: ${formPermisos.filter((k) => !clavesHeredadas.has(k)).length}`,
-          usuario_id: user?.id,
-        })
-      } catch (errAud) {
-        console.warn('Auditoría de usuarios no disponible:', errAud?.message)
-      }
 
       toast.success('Usuario y permisos actualizados correctamente')
       cerrarModalEditar()
@@ -442,7 +433,6 @@ export default function GestionUsuarios({ setPantalla }) {
             { label: 'Activos', valor: stats.activos, color: VERDE, icono: '🟢' },
             { label: 'Inactivos', valor: stats.inactivos, color: ROJO, icono: '🔴' },
             { label: 'Sin rol', valor: stats.sinRol, color: stats.sinRol > 0 ? AMARILLO : GRIS, icono: '⚠️' },
-            { label: 'Dormidos (>90d)', valor: stats.dormidos, color: stats.dormidos > 0 ? AMARILLO : GRIS, icono: '💤' },
           ].map((s) => (
             <div key={s.label} style={{
               background: 'white', borderRadius: '10px', padding: '14px 16px',
@@ -501,7 +491,7 @@ export default function GestionUsuarios({ setPantalla }) {
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
                 <thead style={{ backgroundColor: AZUL_CORPORATIVO, color: 'white' }}>
                   <tr style={{ textAlign: 'left' }}>
-                    {['Usuario (Nombre / Email)', 'Rol', 'Planta / Terminal', 'Permisos Extra', 'Último Acceso', 'Estado', 'Acciones'].map((h) => (
+                    {['Usuario (Nombre / Email)', 'Rol', 'Planta / Terminal', 'Permisos Extra', 'Estado', 'Acciones'].map((h) => (
                       <th key={h} style={{ padding: '14px', fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.5px' }}>{h}</th>
                     ))}
                   </tr>
@@ -509,8 +499,6 @@ export default function GestionUsuarios({ setPantalla }) {
                 <tbody>
                   {usuariosFiltrados.map((u) => {
                     const rol = badgeRol(u.roles?.codigo)
-                    const dias = diasDesde(u.ultimo_acceso || u.last_sign_in_at)
-                    const esDormido = dias !== null && dias > 90
                     const nPermisos = normalizarPermisos(u.permisos).length
                     return (
                       <tr key={u.id_usuario} style={{ borderBottom: '1px solid #F1F5F9', background: u.activo === false ? '#FEF2F2' : 'white' }}>
@@ -526,14 +514,6 @@ export default function GestionUsuarios({ setPantalla }) {
                           {nPermisos > 0 ? (
                             <span style={{ padding: '4px 10px', backgroundColor: '#f3e8ff', color: MORADO, borderRadius: '12px', fontSize: '12px', fontWeight: 'bold' }}>+{nPermisos}</span>
                           ) : <span style={{ color: GRIS, fontSize: '12px' }}>—</span>}
-                        </td>
-                        <td style={{ padding: '14px', fontSize: '11px' }}>
-                          {u.ultimo_acceso || u.last_sign_in_at ? (
-                            <div>
-                              <div>{fmtFechaHora(u.ultimo_acceso || u.last_sign_in_at)}</div>
-                              {esDormido && <div style={{ color: AMARILLO, fontWeight: 700, marginTop: '2px' }}>⚠️ {dias}d sin acceso</div>}
-                            </div>
-                          ) : <span style={{ color: GRIS }}>Nunca</span>}
                         </td>
                         <td style={{ padding: '14px' }}>
                           <span style={{
@@ -574,7 +554,6 @@ export default function GestionUsuarios({ setPantalla }) {
                 <button onClick={cerrarModalEditar} style={{ background: 'rgba(255,255,255,0.2)', border: 'none', color: 'white', borderRadius: '50%', width: '30px', height: '30px', cursor: 'pointer', fontSize: '15px' }}>✕</button>
               </div>
               <div style={{ display: 'flex', gap: '16px', marginTop: '10px', fontSize: '11px', opacity: 0.9, flexWrap: 'wrap' }}>
-                <span>🕐 Último acceso: <strong>{fmtFechaHora(usuarioEditando.ultimo_acceso || usuarioEditando.last_sign_in_at) || 'Nunca'}</strong></span>
                 <span>📅 Creado: <strong>{fmtFechaHora(usuarioEditando.created_at) || '—'}</strong></span>
                 {esSuperAdmin(rolEdicionCodigo) && <span style={{ color: '#FDE68A', fontWeight: 700 }}>👑 SUPERADMIN</span>}
                 {esSoloLectura && <span style={{ color: '#FCA5A5', fontWeight: 700 }}>🔒 SOLO LECTURA</span>}
