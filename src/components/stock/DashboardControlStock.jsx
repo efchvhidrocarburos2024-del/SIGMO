@@ -180,13 +180,13 @@ export default function DashboardControlStock({ rol, permisos, onVolver }) {
       let q = supabase
         .from('vw_dashboard_control_stock')
         .select('*')
-        .gte('fecha_inicio', desde)
-        .lte('fecha_inicio', hasta)
+        // ✅ FIX: Mostrar cuotas que se solapen con el periodo seleccionado
+        // (no solo las que inician dentro del rango)
+        .gte('fecha_fin', desde)      // fecha_fin >= desde (la cuota termina después del inicio del periodo)
+        .lte('fecha_inicio', hasta)   // fecha_inicio <= hasta (la cuota inicia antes del fin del periodo)
 
       if (filtroTerminal) q = q.eq('terminal_codigo', filtroTerminal)
       if (filtroProveedor) q = q.eq('proveedor', filtroProveedor)
-      // ✅ FIX: la vista devuelve grupo_producto = 'DIESEL'/'REGULAR'/'PREMIUM'
-      //    (producto guarda el nombre específico tipo "GASOLINA REGULAR")
       if (filtroProducto) q = q.eq('grupo_producto', filtroProducto)
 
       const { data, error } = await q
