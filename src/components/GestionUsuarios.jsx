@@ -9,7 +9,7 @@ const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY
 const SUPABASE_FUNCTIONS_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1`
 
 // ══════════════════════════════════════════════════════════════════
-// PALETA CORPORATIVA (coherente con DashboardControlStock / Catálogos)
+// PALETA CORPORATIVA
 // ══════════════════════════════════════════════════════════════════
 const AZUL_PROFUNDO = '#001B5E'
 const AZUL_CORPORATIVO = '#0033A0'
@@ -25,21 +25,26 @@ const GRIS_BORDE = '#E5E7EB'
 const GRIS_FONDO = '#F9FAFB'
 
 // ══════════════════════════════════════════════════════════════════
-// CONFIGURACIÓN DE NEGOCIO (ajustar según tu lógica real de roles)
+// CONFIGURACIÓN DE NEGOCIO
 // ══════════════════════════════════════════════════════════════════
-// Roles que exigen terminal/planta asignada para el scoping de datos
-const ROLES_REQUIEREN_TERMINAL = ['admin_planta', 'asesor_comercial', 'analista_comercial', 'supervisor']
+// ✅ FIX: SOLO 'admin_planta' exige terminal/planta asignada.
+// (antes incluía asesor/analista/supervisor → pedía planta a los asesores)
+const ROLES_REQUIEREN_TERMINAL = ['admin_planta']
 
 // Permisos HEREDADOS por código de rol (solo lectura en el modal).
 // ⚠️ Ajusta las claves a los `codigo` reales de tu tabla `roles`.
 // Si tu tabla `roles` ya guarda un array `permisos`, el código lo
-// detecta automáticamente (ver permisosHeredados) y este mapa es fallback.
+// detecta automáticamente y este mapa es solo fallback.
 const PERMISOS_ROL_BASE = {
-  admin_sistema: CATALOGO_PERMISOS.flatMap((g) => g.permisos.map((p) => p.key)),
-  admin_planta: ['otorgar_adelanto', 'solicitar_ceder', 'reasignar_cuota', 'anular_registros', 'dashboard_stock'],
-  supervisor: ['otorgar_adelanto', 'solicitar_ceder', 'reasignar_cuota', 'dashboard_stock'],
+  admin_sistema:      CATALOGO_PERMISOS.flatMap((g) => g.permisos.map((p) => p.key)),
+  admin_planta:       ['otorgar_adelanto', 'solicitar_ceder', 'reasignar_cuota', 'anular_registros', 'dashboard_stock'],
+  jefe_comercial:     ['otorgar_adelanto', 'solicitar_ceder', 'reasignar_cuota', 'anular_registros', 'dashboard_stock'],
+  jefe_operaciones:   ['solicitar_ceder', 'reasignar_cuota', 'dashboard_stock'],
+  jefe_pricing:       ['dashboard_stock'],
   analista_comercial: ['solicitar_ceder', 'dashboard_stock'],
-  asesor_comercial: ['solicitar_ceder', 'dashboard_stock'],
+  analista_operaciones: ['dashboard_stock'],
+  asesor_comercial:   ['dashboard_stock'],
+  auditor:            ['dashboard_stock'],
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -62,13 +67,18 @@ const diasDesde = (iso) => {
   return Math.floor((Date.now() - new Date(iso).getTime()) / 86400000)
 }
 
+// Badge por código de rol (alineado a los 9 códigos reales de la tabla roles)
 const badgeRol = (codigo) => {
   const map = {
-    admin_sistema:      { bg: '#EDE9FE', color: MORADO, texto: 'Admin Sistema' },
-    admin_planta:       { bg: '#DBEAFE', color: AZUL_CORPORATIVO, texto: 'Admin Planta' },
-    supervisor:         { bg: '#FEF3C7', color: AMARILLO, texto: 'Supervisor' },
-    analista_comercial: { bg: '#DBEAFE', color: AZUL_CORPORATIVO, texto: 'Analista' },
-    asesor_comercial:   { bg: '#D1FAE5', color: VERDE, texto: 'Asesor' },
+    admin_sistema:        { bg: '#EDE9FE', color: MORADO,            texto: 'Admin Sistema' },
+    admin_planta:         { bg: '#DBEAFE', color: AZUL_CORPORATIVO,  texto: 'Admin Planta' },
+    jefe_comercial:       { bg: '#E0E7FF', color: AZUL_MEDIO,        texto: 'Jefe Comercial' },
+    jefe_operaciones:     { bg: '#CFFAFE', color: '#0E7490',         texto: 'Jefe Operaciones' },
+    jefe_pricing:         { bg: '#F3E8FF', color: '#6D28D9',         texto: 'Jefe Pricing' },
+    analista_comercial:   { bg: '#DBEAFE', color: AZUL_CORPORATIVO,  texto: 'Analista Comercial' },
+    analista_operaciones: { bg: '#CFFAFE', color: '#0E7490',         texto: 'Analista de Operaciones' },
+    asesor_comercial:     { bg: '#D1FAE5', color: VERDE,             texto: 'Asesor Comercial' },
+    auditor:              { bg: '#F3F4F6', color: GRIS,              texto: 'Auditor' },
   }
   return map[(codigo || '').toLowerCase()] || { bg: '#F3F4F6', color: GRIS, texto: (codigo || 'SIN ROL').toUpperCase() }
 }
@@ -140,7 +150,6 @@ export default function GestionUsuarios({ setPantalla }) {
   // ── Carga de datos ──
   const cargarDatos = useCallback(async () => {
     setCargando(true)
-    // select con * en usuarios para traer columnas opcionales (ultimo_acceso, created_at) sin romper si no existen
     const { data: usrs, error: errUsrs } = await supabase
       .from('usuarios')
       .select('*, roles(id_rol, codigo, nombre), plantas(id_planta, nombre, codigo)')
@@ -178,19 +187,16 @@ export default function GestionUsuarios({ setPantalla }) {
     })
   }, [usuarios, busqueda, filtroRol, filtroEstado, filtroPlanta])
 
-  const stats = useMemo(() => {
-    const hoy = Date.now()
-    return {
-      total: usuarios.length,
-      activos: usuarios.filter((u) => u.activo !== false).length,
-      inactivos: usuarios.filter((u) => u.activo === false).length,
-      sinRol: usuarios.filter((u) => !u.roles?.codigo).length,
-      dormidos: usuarios.filter((u) => {
-        const d = diasDesde(u.ultimo_acceso || u.last_sign_in_at)
-        return d !== null && d > 90
-      }).length,
-    }
-  }, [usuarios])
+  const stats = useMemo(() => ({
+    total: usuarios.length,
+    activos: usuarios.filter((u) => u.activo !== false).length,
+    inactivos: usuarios.filter((u) => u.activo === false).length,
+    sinRol: usuarios.filter((u) => !u.roles?.codigo).length,
+    dormidos: usuarios.filter((u) => {
+      const d = diasDesde(u.ultimo_acceso || u.last_sign_in_at)
+      return d !== null && d > 90
+    }).length,
+  }), [usuarios])
 
   // ── Derivados del modal ──
   const rolEdicionCodigo = useMemo(
@@ -202,7 +208,9 @@ export default function GestionUsuarios({ setPantalla }) {
     [roles, nuevoRol]
   )
 
+  // ✅ FIX: solo ADMIN_PLANTA exige terminal
   const requiereTerminalEdicion = ROLES_REQUIEREN_TERMINAL.includes((rolEdicionCodigo || '').toLowerCase())
+  const requiereTerminalCreacion = ROLES_REQUIEREN_TERMINAL.includes((rolCreacionCodigo || '').toLowerCase())
 
   // Permisos heredados: si la tabla roles tiene columna `permisos` (array) se usa;
   // si no, se toma del mapa PERMISOS_ROL_BASE por código.
@@ -275,19 +283,17 @@ export default function GestionUsuarios({ setPantalla }) {
 
   const guardarCambiosEdicion = async (e) => {
     if (e) e.preventDefault()
-    // Validaciones
     if (!formRol) return toast.error('Debes seleccionar un rol')
-    if (requiereTerminalEdicion && !formPlanta) return toast.error('Este rol requiere terminal/planta asignada')
+    if (requiereTerminalEdicion && !formPlanta) return toast.error('El rol Admin Planta requiere terminal asignada')
     if (formActivo === false && !confirmarBaja) { setConfirmarBaja(true); return }
-    if (formPermisos.some((k) => clavesHeredadas.has(k))) {
-      // limpieza defensiva
-      setFormPermisos((p) => p.filter((k) => !clavesHeredadas.has(k)))
-    }
 
     setGuardando(true)
     try {
       const idRolParsed = isNaN(Number(formRol)) ? formRol : Number(formRol)
-      const idPlantaParsed = formPlanta ? (isNaN(Number(formPlanta)) ? formPlanta : Number(formPlanta)) : null
+      // Solo se persiste planta si el rol la exige; si no, se guarda null
+      const idPlantaParsed = requiereTerminalEdicion && formPlanta
+        ? (isNaN(Number(formPlanta)) ? formPlanta : Number(formPlanta))
+        : (formPlanta ? (isNaN(Number(formPlanta)) ? formPlanta : Number(formPlanta)) : null)
 
       const { data, error } = await supabase
         .from('usuarios')
@@ -303,7 +309,6 @@ export default function GestionUsuarios({ setPantalla }) {
       if (error) throw error
       if (!data || data.length === 0) throw new Error('No se pudo actualizar. Revisa las políticas RLS en Supabase.')
 
-      // Auditoría (no invasiva: si la tabla no existe, no rompe)
       try {
         const { data: { user } } = await supabase.auth.getUser()
         await supabase.from('usuarios_auditoria').insert({
@@ -336,6 +341,7 @@ export default function GestionUsuarios({ setPantalla }) {
     e.preventDefault()
     if (!nuevoNombre || !nuevoEmail || !nuevaPassword || !nuevoRol) return toast.error('Completa los campos requeridos')
     if (nuevaPassword.length < 6) return toast.error('La contraseña debe tener al menos 6 caracteres')
+    if (requiereTerminalCreacion && !nuevaPlanta) return toast.error('El rol Admin Planta requiere terminal asignada')
     if (!SUPABASE_PUBLISHABLE_KEY) return toast.error('Error de configuración. Revisa VITE_SUPABASE_ANON_KEY.')
 
     setCreando(true)
@@ -551,12 +557,11 @@ export default function GestionUsuarios({ setPantalla }) {
       </main>
 
       {/* ════════════════════════════════════════════════════════════
-          MODAL: EDITAR USUARIO (mejorado)
+          MODAL: EDITAR USUARIO
           ════════════════════════════════════════════════════════════ */}
       {modalEditarAbierto && usuarioEditando && (
         <div style={overlayS} onClick={cerrarModalEditar}>
           <div style={modalS} onClick={(e) => e.stopPropagation()}>
-            {/* Header con nombre + email + metadatos */}
             <div style={{ padding: '18px 24px', background: `linear-gradient(90deg, ${AZUL_PROFUNDO} 0%, ${AZUL_CORPORATIVO} 100%)`, color: 'white', borderRadius: '12px 12px 0 0' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                 <div>
@@ -573,7 +578,6 @@ export default function GestionUsuarios({ setPantalla }) {
             </div>
 
             <form onSubmit={guardarCambiosEdicion} style={{ display: 'flex', flexDirection: 'column', gap: '15px', padding: '20px 24px' }}>
-              {/* Rol */}
               <Select
                 label="Rol del Usuario *"
                 value={formRol}
@@ -582,27 +586,25 @@ export default function GestionUsuarios({ setPantalla }) {
                 options={[{ value: '', label: 'Seleccione...' }, ...roles.map((r) => ({ value: String(r.id_rol), label: r.nombre }))]}
               />
 
-              {/* Planta: siempre visible, obligatoria condicionalmente */}
-              <div>
-                <label style={labelS}>
-                  📍 Planta / Terminal asignada {requiereTerminalEdicion && <span style={{ color: ROJO }}>*</span>}
-                  {!requiereTerminalEdicion && <span style={{ color: GRIS, fontWeight: 400, textTransform: 'none' }}> (opcional para este rol)</span>}
-                </label>
-                <select
-                  value={formPlanta}
-                  onChange={(e) => setFormPlanta(e.target.value)}
-                  required={requiereTerminalEdicion}
-                  style={{ ...inputFiltro, borderColor: requiereTerminalEdicion && !formPlanta ? ROJO : GRIS_BORDE }}
-                >
-                  <option value="">— Sin terminal —</option>
-                  {plantas.map((p) => <option key={p.id_planta} value={String(p.id_planta)}>{p.nombre} ({p.codigo})</option>)}
-                </select>
-                {requiereTerminalEdicion && !formPlanta && (
-                  <div style={{ fontSize: '11px', color: ROJO, marginTop: '4px' }}>⚠️ Este rol requiere terminal para el scoping de datos de cuotas.</div>
-                )}
-              </div>
+              {/* ✅ Planta solo visible/obligatoria para ADMIN_PLANTA */}
+              {requiereTerminalEdicion && (
+                <div>
+                  <label style={labelS}>📍 Planta / Terminal asignada <span style={{ color: ROJO }}>*</span></label>
+                  <select
+                    value={formPlanta}
+                    onChange={(e) => setFormPlanta(e.target.value)}
+                    required={requiereTerminalEdicion}
+                    style={{ ...inputFiltro, borderColor: requiereTerminalEdicion && !formPlanta ? ROJO : GRIS_BORDE }}
+                  >
+                    <option value="">— Seleccione... —</option>
+                    {plantas.map((p) => <option key={p.id_planta} value={String(p.id_planta)}>{p.nombre} ({p.codigo})</option>)}
+                  </select>
+                  {!formPlanta && (
+                    <div style={{ fontSize: '11px', color: ROJO, marginTop: '4px' }}>⚠️ El rol Admin Planta requiere terminal asignada.</div>
+                  )}
+                </div>
+              )}
 
-              {/* Usuario activo */}
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <input type="checkbox" id="editActivo" checked={formActivo} onChange={(e) => { setFormActivo(e.target.checked); if (e.target.checked) setConfirmarBaja(false) }} style={{ width: '18px', height: '18px', cursor: 'pointer' }} />
                 <label htmlFor="editActivo" style={{ fontSize: '14px', fontWeight: 'bold', color: formActivo ? VERDE : ROJO, cursor: 'pointer' }}>
@@ -619,7 +621,7 @@ export default function GestionUsuarios({ setPantalla }) {
                 {verHeredados && (
                   <div style={{ padding: '0 14px 12px', display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                     {permisosHeredados.length === 0 ? (
-                      <span style={{ fontSize: '11px', color: GRIS }}>Este rol no otorga permisos heredados.</span>
+                      <span style={{ fontSize: '11px', color: GRIS }}>Este rol no otorga permisos heredados configurados.</span>
                     ) : permisosHeredados.map((p) => (
                       <span key={p.key} title={p.desc} style={{ background: 'white', border: '1px solid #BBF7D0', color: VERDE, padding: '3px 9px', borderRadius: '999px', fontSize: '11px', fontWeight: 700 }}>✓ {p.label}</span>
                     ))}
@@ -640,10 +642,8 @@ export default function GestionUsuarios({ setPantalla }) {
                       Estos permisos se <strong>suman</strong> a los que ya otorga el rol. Desmarcar no quita accesos heredados del rol.
                     </p>
 
-                    {/* Buscador */}
                     <input type="text" placeholder="🔍 Buscar permiso..." value={busquedaPermiso} onChange={(e) => setBusquedaPermiso(e.target.value)} style={{ ...inputFiltro, marginBottom: '10px' }} />
 
-                    {/* Filtros por módulo */}
                     <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '12px' }}>
                       <button type="button" onClick={() => setModuloFiltro('todos')} style={{ padding: '4px 10px', borderRadius: '14px', border: `1px solid ${moduloFiltro === 'todos' ? AZUL_CORPORATIVO : GRIS_BORDE}`, background: moduloFiltro === 'todos' ? AZUL_CORPORATIVO : 'white', color: moduloFiltro === 'todos' ? 'white' : '#374151', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}>Todos</button>
                       {MODULOS.map((m) => (
@@ -651,7 +651,6 @@ export default function GestionUsuarios({ setPantalla }) {
                       ))}
                     </div>
 
-                    {/* Lista agrupada */}
                     <div style={{ maxHeight: '280px', overflowY: 'auto', paddingRight: '4px' }}>
                       {permisosFiltrados.length === 0 ? (
                         <div style={{ textAlign: 'center', color: GRIS, fontSize: '12px', padding: '20px' }}>No hay permisos que coincidan.</div>
@@ -685,7 +684,6 @@ export default function GestionUsuarios({ setPantalla }) {
                 </div>
               )}
 
-              {/* Footer */}
               {!confirmarBaja && (
                 <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
                   <Boton variante="outline" onClick={cerrarModalEditar} style={{ flex: 1 }} disabled={guardando}>Cancelar</Boton>
@@ -698,7 +696,7 @@ export default function GestionUsuarios({ setPantalla }) {
       )}
 
       {/* ════════════════════════════════════════════════════════════
-          MODAL: CREAR USUARIO (Edge Function crear-usuario)
+          MODAL: CREAR USUARIO
           ════════════════════════════════════════════════════════════ */}
       {modalCrearAbierto && (
         <div style={overlayS} onClick={cerrarModalCrear}>
@@ -717,9 +715,10 @@ export default function GestionUsuarios({ setPantalla }) {
                 required
                 options={[{ value: '', label: 'Seleccione un rol...' }, ...roles.map((r) => ({ value: String(r.id_rol), label: r.nombre }))]}
               />
-              {ROLES_REQUIEREN_TERMINAL.includes((rolCreacionCodigo || '').toLowerCase()) && (
+              {/* ✅ Planta solo visible/obligatoria para ADMIN_PLANTA */}
+              {requiereTerminalCreacion && (
                 <Select
-                  label="Planta Asignada (Requerido)"
+                  label="Planta Asignada (Requerido) *"
                   value={nuevaPlanta}
                   onChange={(e) => setNuevaPlanta(e.target.value)}
                   required
