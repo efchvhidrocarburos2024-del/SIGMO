@@ -11,7 +11,14 @@ import React from 'react'
 
 const CAMPOS_DIFF = ['cantidad','fecha_inicio','fecha_fin','tipo_cuota','observaciones','compensacion','id_planta_alterna','cantidad_compensada']
 
-// ── ErrorBoundary interno: muestra el stack real si algo falla ──
+// ═══ FIX: mapa explícito columna-cuota → clave en diffs (evita 'reasignada' vs 'reasignado') ═══
+const CLAVE_DIFF = {
+  cantidad_reasignada: 'reasignado',
+  cantidad_adicional: 'adicional',
+  cantidad_adelanto: 'adelanto',
+}
+
+// ── ErrorBoundary interno ──
 class Limite extends React.Component {
   constructor(p) { super(p); this.state = { err: null } }
   static getDerivedStateFromError(err) { return { err } }
@@ -27,7 +34,7 @@ class Limite extends React.Component {
   }
 }
 
-// ── Normaliza la fila para evitar tipos inesperados ──
+// ── Normaliza la fila ──
 function normalizar(fila, copia) {
   const base = copia
     ? { ...fila, id: null, fecha_inicio: '', fecha_fin: '', estado: 'activa' }
@@ -45,7 +52,7 @@ function normalizar(fila, copia) {
   }
 }
 
-// ── Estado de vigencia (función pura, no hook) ──
+// ── Estado de vigencia (función pura) ──
 const hoyISO = () => new Date().toISOString().slice(0, 10)
 const estadoVigencia = (fechaInicio, fechaFin) => {
   const hoy = new Date(); hoy.setHours(0, 0, 0, 0)
@@ -57,21 +64,17 @@ const estadoVigencia = (fechaInicio, fechaFin) => {
 }
 
 function Contenido({ fila, copia, tipo, plantas, onCerrar, onGuardado }) {
-  // ═══ TODOS LOS HOOKS SIEMPRE EN EL MISMO ORDEN (antes de cualquier return) ═══
-
-  // 1. useState
+  // ═══ TODOS LOS HOOKS ANTES DE CUALQUIER RETURN ═══
   const [form, setForm] = useState(null)
   const [comprometido, setComprometido] = useState(null)
   const [disponiblePlanta, setDisponiblePlanta] = useState(null)
   const [avisoSolape, setAvisoSolape] = useState('')
   const [guardando, setGuardando] = useState(false)
 
-  // Modo edición avanzada
   const [modoAvanzado, setModoAvanzado] = useState(false)
   const [motivo, setMotivo] = useState('')
   const [confirmado, setConfirmado] = useState(false)
 
-  // 2. useMemo: valores originales (depende de fila, siempre estable)
   const originales = useMemo(() => ({
     cantidad: Number(fila?.cantidad || 0),
     cantidad_reasignada: Number(fila?.cantidad_reasignada || 0),
@@ -79,7 +82,6 @@ function Contenido({ fila, copia, tipo, plantas, onCerrar, onGuardado }) {
     cantidad_adelanto: Number(fila?.cantidad_adelanto || 0),
   }), [fila])
 
-  // 3. useEffect: inicializar form
   useEffect(() => {
     if (!fila) return
     setForm(normalizar(fila, copia))
@@ -88,7 +90,6 @@ function Contenido({ fila, copia, tipo, plantas, onCerrar, onGuardado }) {
     setConfirmado(false)
   }, [fila, copia])
 
-  // 4. useEffect: comprometido / solapes
   useEffect(() => {
     if (!form || !form.id_planta || !form.id_producto || !form.fecha_inicio || !form.fecha_fin) return
     let vivo = true
@@ -119,7 +120,6 @@ function Contenido({ fila, copia, tipo, plantas, onCerrar, onGuardado }) {
     return () => { vivo = false }
   }, [form?.id_planta, form?.id_producto, form?.fecha_inicio, form?.fecha_fin, form?.id, tipo])
 
-  // 5. useMemo: disponible actual (tolerante a form=null)
   const disponibleActual = useMemo(() => {
     if (!form) return 0
     return Number(form.cantidad || 0)
@@ -128,18 +128,16 @@ function Contenido({ fila, copia, tipo, plantas, onCerrar, onGuardado }) {
       + Number(form.cantidad_adelanto || 0)
   }, [form])
 
-  // 6. useMemo: diferencias vs. originales (tolerante a form=null)
   const diffs = useMemo(() => {
     if (!form) return { cantidad: 0, reasignado: 0, adicional: 0, adelanto: 0 }
     return {
       cantidad: Number(form.cantidad) - originales.cantidad,
-      reasignado: Number(form.cantidad_reasignada) - originales.cantidad_reasignada,
-      adicional: Number(form.cantidad_adicional) - originales.cantidad_adicional,
-      adelanto: Number(form.cantidad_adelanto) - originales.cantidad_adelanto,
+      reasignado: Number(form.cantidad_reasignada || 0) - originales.cantidad_reasignada,
+      adicional: Number(form.cantidad_adicional || 0) - originales.cantidad_adicional,
+      adelanto: Number(form.cantidad_adelanto || 0) - originales.cantidad_adelanto,
     }
   }, [form, originales])
 
-  // 7. useMemo: preview de impacto (tolerante a form=null)
   const impactoPreview = useMemo(() => {
     if (!form) return null
     const hayAvanzados = diffs.reasignado !== 0 || diffs.adicional !== 0 || diffs.adelanto !== 0
@@ -147,9 +145,9 @@ function Contenido({ fila, copia, tipo, plantas, onCerrar, onGuardado }) {
     const anteriorDisponible =
       originales.cantidad + originales.cantidad_reasignada + originales.cantidad_adicional + originales.cantidad_adelanto
     const cambios = []
-    if (diffs.adicional !== 0) cambios.push(`Adicional: ${originales.cantidad_adicional.toLocaleString()} → ${Number(form.cantidad_adicional).toLocaleString()}`)
-    if (diffs.adelanto !== 0) cambios.push(`Adelanto: ${originales.cantidad_adelanto.toLocaleString()} → ${Number(form.cantidad_adelanto).toLocaleString()}`)
-    if (diffs.reasignado !== 0) cambios.push(`Reasignado: ${originales.cantidad_reasignada.toLocaleString()} → ${Number(form.cantidad_reasignada).toLocaleString()}`)
+    if (diffs.adicional !== 0) cambios.push(`Adicional: ${Number(originales.cantidad_adicional).toLocaleString()} → ${Number(form.cantidad_adicional || 0).toLocaleString()}`)
+    if (diffs.adelanto !== 0) cambios.push(`Adelanto: ${Number(originales.cantidad_adelanto).toLocaleString()} → ${Number(form.cantidad_adelanto || 0).toLocaleString()}`)
+    if (diffs.reasignado !== 0) cambios.push(`Reasignado: ${Number(originales.cantidad_reasignada).toLocaleString()} → ${Number(form.cantidad_reasignada || 0).toLocaleString()}`)
     return {
       texto: `Disponible cambiará de ${fmtGLS(anteriorDisponible)} a ${fmtGLS(disponibleActual)}`,
       cambios,
@@ -157,16 +155,14 @@ function Contenido({ fila, copia, tipo, plantas, onCerrar, onGuardado }) {
     }
   }, [form, diffs, originales, disponibleActual])
 
-  // ═══ DERIVADOS (no son hooks, pueden ir después de los useMemo) ═══
   const hayCambiosAvanzados = diffs.reasignado !== 0 || diffs.adicional !== 0 || diffs.adelanto !== 0
 
-  // ═══ EARLY RETURN (después de TODOS los hooks) ═══
+  // ═══ EARLY RETURN DESPUÉS DE TODOS LOS HOOKS ═══
   if (!form) return null
 
   const vigencia = estadoVigencia(form.fecha_inicio, form.fecha_fin)
   const esVencida = vigencia.estado === 'vencida'
 
-  // ── Handlers (funciones normales, no hooks) ──
   const set = (k, v) => {
     setForm((f) => {
       if (!f) return f
@@ -199,7 +195,6 @@ function Contenido({ fila, copia, tipo, plantas, onCerrar, onGuardado }) {
       return toast.error('El motivo es obligatorio al modificar campos avanzados')
     }
 
-    // Confirmación explícita para cambios avanzados
     if (modoAvanzado && hayCambiosAvanzados && !confirmado) {
       const listaCambios = (impactoPreview?.cambios || []).join('\n')
       const msg = `Está modificando campos avanzados:\n\n${listaCambios}\n\nMotivo: ${motivo}\n\n${impactoPreview?.texto || ''}\n\nEsta acción quedará registrada en auditoría. ¿Continuar?`
@@ -238,24 +233,22 @@ function Contenido({ fila, copia, tipo, plantas, onCerrar, onGuardado }) {
           detalle: `Duplicado de la cuota ${fila.id}`, usuario_id: user?.id,
         })
       } else {
-        // Incluir campos avanzados en el update
         const payloadCompleto = {
           ...payload,
-          cantidad_reasignada: Number(form.cantidad_reasignada),
-          cantidad_adicional: Number(form.cantidad_adicional),
-          cantidad_adelanto: Number(form.cantidad_adelanto),
+          cantidad_reasignada: Number(form.cantidad_reasignada || 0),
+          cantidad_adicional: Number(form.cantidad_adicional || 0),
+          cantidad_adelanto: Number(form.cantidad_adelanto || 0),
         }
         const { error } = await supabase.from('cuotas').update(payloadCompleto).eq('id', form.id)
         if (error) throw error
 
-        // Auditoría de cambios avanzados
         if (modoAvanzado && hayCambiosAvanzados) {
           const movimientos = []
           if (diffs.adicional !== 0) {
             movimientos.push({
               id_cuota: form.id, tipo_campo: 'adicional',
               valor_anterior: originales.cantidad_adicional,
-              valor_nuevo: Number(form.cantidad_adicional),
+              valor_nuevo: Number(form.cantidad_adicional || 0),
               motivo, usuario_id: user?.id,
             })
           }
@@ -263,7 +256,7 @@ function Contenido({ fila, copia, tipo, plantas, onCerrar, onGuardado }) {
             movimientos.push({
               id_cuota: form.id, tipo_campo: 'adelanto',
               valor_anterior: originales.cantidad_adelanto,
-              valor_nuevo: Number(form.cantidad_adelanto),
+              valor_nuevo: Number(form.cantidad_adelanto || 0),
               motivo, usuario_id: user?.id,
             })
           }
@@ -271,7 +264,7 @@ function Contenido({ fila, copia, tipo, plantas, onCerrar, onGuardado }) {
             movimientos.push({
               id_cuota: form.id, tipo_campo: 'reasignado',
               valor_anterior: originales.cantidad_reasignada,
-              valor_nuevo: Number(form.cantidad_reasignada),
+              valor_nuevo: Number(form.cantidad_reasignada || 0),
               motivo, usuario_id: user?.id,
             })
           }
@@ -296,11 +289,11 @@ function Contenido({ fila, copia, tipo, plantas, onCerrar, onGuardado }) {
     }
   }
 
-  // ── Render campo numérico avanzado ──
+  // ═══ Render campo avanzado (FIX: usa CLAVE_DIFF + guardas) ═══
   const renderCampoAvanzado = (label, key, color) => {
     const esEditable = modoAvanzado && !esVencida
-    const diff = diffs[key.replace('cantidad_', '')]
-    const valor = form[key]
+    const diff = diffs[CLAVE_DIFF[key]] ?? 0
+    const valor = Number(form[key] || 0)
     return (
       <div style={{ background: '#f9fafb', border: `1px solid ${esEditable ? color : '#e5e7eb'}`, borderRadius: '8px', padding: '8px', textAlign: 'center', transition: 'all 0.3s' }}>
         <div style={{ fontSize: '11px', color: '#6b7280', fontWeight: 700 }}>{label}</div>
@@ -335,7 +328,6 @@ function Contenido({ fila, copia, tipo, plantas, onCerrar, onGuardado }) {
           {copia ? 'Duplicar Cuota' : `Editar Cuota de ${tipo === 'planta' ? 'Planta' : 'Asesor'}`}
         </h3>
 
-        {/* Info de vigencia */}
         <div style={{
           marginBottom: '14px', padding: '8px 12px', borderRadius: '6px',
           background: `${vigencia.color}15`, border: `1px solid ${vigencia.color}40`,
@@ -376,7 +368,6 @@ function Contenido({ fila, copia, tipo, plantas, onCerrar, onGuardado }) {
           </div>
         </div>
 
-        {/* ═══ MODO EDICIÓN AVANZADA ═══ */}
         <div style={{
           marginTop: '14px', padding: '12px', borderRadius: '8px',
           border: '2px solid #E5E7EB', background: modoAvanzado ? '#F0F9FF' : '#FAFAFA',
@@ -413,7 +404,7 @@ function Contenido({ fila, copia, tipo, plantas, onCerrar, onGuardado }) {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px', marginTop: '12px' }}>
             <div style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: '8px', padding: '8px', textAlign: 'center' }}>
               <div style={{ fontSize: '11px', color: '#6b7280', fontWeight: 700 }}>Base</div>
-              <div style={{ fontSize: '14px', fontWeight: 800, color: '#0033A0', marginTop: '4px' }}>{fmtGLS(form.cantidad)}</div>
+              <div style={{ fontSize: '14px', fontWeight: 800, color: '#0033A0', marginTop: '4px' }}>{fmtGLS(Number(form.cantidad || 0))}</div>
             </div>
             {renderCampoAvanzado('Reasignado', 'cantidad_reasignada', '#7C3AED')}
             {renderCampoAvanzado('Adicional', 'cantidad_adicional', '#D97706')}
@@ -495,7 +486,6 @@ function Contenido({ fila, copia, tipo, plantas, onCerrar, onGuardado }) {
           <p style={{ fontSize: '12px', color: '#92400E', background: '#FEF3C7', border: '1px solid #FDE68A', borderRadius: '6px', padding: '8px', marginTop: '8px' }}>⚠️ {avisoSolape}</p>
         )}
 
-        {/* Disponible calculado en tiempo real */}
         <div style={{
           marginTop: '14px', padding: '10px 14px', borderRadius: '8px',
           background: 'linear-gradient(90deg, #EFF6FF 0%, #DBEAFE 100%)',
