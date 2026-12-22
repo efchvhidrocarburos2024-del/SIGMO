@@ -1,6 +1,6 @@
 -- ══════════════════════════════════════════════════════════════════
 -- 08_control_stock_v2.sql
--- Versión: 2.2
+-- Versión: 2.4.1
 -- Fecha: 2026-12-22
 -- Proyecto: SIGMO — Módulo Control de Stock
 --
@@ -9,19 +9,21 @@
 -- ══════════════════════════════════════════════════════════════════
 -- FIXES APLICADOS (vs. versión original en producción)
 -- ══════════════════════════════════════════════════════════════════
--- FIX 1: CUOTA incluye cantidad_adicional (base + reasignada + adicional)
---        → PREMIUM Callao 15-21/12: 28,000 → 35,000 (incluye +7,000)
--- FIX 2: VENTA usa cv.fecha_orden_entrega con fallback a cv.fecha
--- FIX 3: VENTA SIN filtro de id_tipo_doc (suma todos los documentos)
--- FIX 4: Mapeo de planta tolerante (codigo_osinerg O nombre normalizado)
--- FIX 5: PVO usa tp."GUIA" en lugar de tp."PLANTA_OPERADORA"
---        → CALLAO/PAMPILLA/VALERO/... coinciden con plantas.nombre
--- FIX 6: PVO filtra por tp."FECHA_PEDIDO" dentro del periodo de la cuota
--- FIX 7: PVO normaliza producto con LIKE (maneja espacios y guiones)
---        → "Diesel B5 S-50 UV" matchea con grupo "DIESEL"
--- FIX 8: VENTA filtra por LENGTH(cv.nro_scop) = 11 (SCOPs válidos)
--- FIX 9: Vista SIN filtro de vigencia (fecha_fin >= CURRENT_DATE eliminado)
---        → el frontend controla el periodo con solapamiento
+-- FIX 1:  CUOTA incluye cantidad_adicional (base + reasignada + adicional)
+--         → PREMIUM Callao 15-21/12: 28,000 → 35,000 (incluye +7,000)
+-- FIX 2:  VENTA usa cv.fecha_orden_entrega con fallback a cv.fecha
+-- FIX 3:  VENTA SIN filtro de id_tipo_doc (suma todos los documentos)
+-- FIX 4:  Mapeo de planta tolerante (codigo_osinerg O nombre normalizado)
+-- FIX 5:  PVO usa tp."GUIA" en lugar de tp."PLANTA_OPERADORA"
+--         → CALLAO/PAMPILLA/VALERO/... coinciden con plantas.nombre
+-- FIX 6:  PVO filtra por tp."FECHA_PEDIDO" dentro del periodo de la cuota
+-- FIX 7:  PVO normaliza producto con LIKE (maneja espacios y guiones)
+--         → "Diesel B5 S-50 UV" matchea con grupo "DIESEL"
+-- FIX 8:  VENTA filtra por LENGTH(cv.nro_scop) = 11 (SCOPs válidos)
+-- FIX 9:  Vista SIN filtro de vigencia (fecha_fin >= CURRENT_DATE eliminado)
+--         → el frontend controla el periodo con solapamiento
+-- FIX 10: VENTAS atribuidas por proveedor (RUC vs RUC vía pr.codigo)
+--         → evita doble conteo cuando hay múltiples proveedores en la misma planta/producto
 -- ══════════════════════════════════════════════════════════════════
 
 -- ── 0. Eliminar objetos previos ───────────────────────────────────
@@ -29,7 +31,7 @@ DROP VIEW IF EXISTS public.vw_dashboard_control_stock CASCADE;
 DROP FUNCTION IF EXISTS public.fn_kpis_control_stock(DATE, DATE);
 
 -- ══════════════════════════════════════════════════════════════════
--- 1. VISTA: vw_dashboard_control_stock (v2.2)
+-- 1. VISTA: vw_dashboard_control_stock (v2.4.1)
 -- ══════════════════════════════════════════════════════════════════
 CREATE OR REPLACE VIEW public.vw_dashboard_control_stock AS
 SELECT 
@@ -39,6 +41,7 @@ SELECT
   COALESCE(pr.nombre, 'SIN PROVEEDOR'::text) AS proveedor,
   c.id_grupo_producto,
   c.id_producto,
+  c.id_proveedor,
   prod.nombre AS producto,
   gp.nombre AS grupo_producto,
   c.tipo_cuota,
@@ -53,8 +56,9 @@ SELECT
     + COALESCE(c.cantidad_adicional, 0::numeric)
   ) AS cuota_total,
 
-  -- ═══ FIX 2 + 3 + 4 + 8: VENTAS TOTALES ═══
-  -- fecha_orden_entrega (fallback fecha) + sin tipo_doc + mapeo tolerante + nro_scop=11
+  -- ═══ FIX 2 + 3 + 4 + 8 + 10: VENTAS TOTALES ═══
+  -- fecha_orden_entrega (fallback fecha) + sin tipo_doc + mapeo tolerante 
+  -- + nro_scop=11 + atribución por proveedor (RUC vs RUC)
   COALESCE((
     SELECT sum(cv.cantidad_facturada)
     FROM cantidad_ventas cv
@@ -75,7 +79,8 @@ SELECT
       )
       AND COALESCE(cv.fecha_orden_entrega::date, cv.fecha::date) >= c.fecha_inicio 
       AND COALESCE(cv.fecha_orden_entrega::date, cv.fecha::date) < (c.fecha_fin + '1 day'::interval)
-      AND LENGTH(cv.nro_scop) = 11  -- ═══ FIX 8: solo SCOPs válidos ═══
+      AND LENGTH(cv.nro_scop) = 11
+      AND (c.id_proveedor IS NULL OR UPPER(TRIM(cv.id_proveedor)) = UPPER(TRIM(pr.codigo)))
   ), 0::numeric) AS ventas_totales,
 
   -- ═══ STOCK DISPONIBLE = cuota_total - ventas_totales ═══
@@ -104,6 +109,7 @@ SELECT
       AND COALESCE(cv.fecha_orden_entrega::date, cv.fecha::date) >= c.fecha_inicio 
       AND COALESCE(cv.fecha_orden_entrega::date, cv.fecha::date) < (c.fecha_fin + '1 day'::interval)
       AND LENGTH(cv.nro_scop) = 11
+      AND (c.id_proveedor IS NULL OR UPPER(TRIM(cv.id_proveedor)) = UPPER(TRIM(pr.codigo)))
   ), 0::numeric) AS stock_disponible,
 
   -- ═══ FIX 5 + 6 + 7: GALONAJE PVO ═══
@@ -150,6 +156,7 @@ SELECT
       AND COALESCE(cv.fecha_orden_entrega::date, cv.fecha::date) >= c.fecha_inicio 
       AND COALESCE(cv.fecha_orden_entrega::date, cv.fecha::date) < (c.fecha_fin + '1 day'::interval)
       AND LENGTH(cv.nro_scop) = 11
+      AND (c.id_proveedor IS NULL OR UPPER(TRIM(cv.id_proveedor)) = UPPER(TRIM(pr.codigo)))
   ), 0::numeric) - COALESCE((
     SELECT sum(tp."GALONAJE")
     FROM tabla_pvo tp
@@ -196,6 +203,7 @@ SELECT
           AND COALESCE(cv.fecha_orden_entrega::date, cv.fecha::date) >= c.fecha_inicio 
           AND COALESCE(cv.fecha_orden_entrega::date, cv.fecha::date) < (c.fecha_fin + '1 day'::interval)
           AND LENGTH(cv.nro_scop) = 11
+          AND (c.id_proveedor IS NULL OR UPPER(TRIM(cv.id_proveedor)) = UPPER(TRIM(pr.codigo)))
       ), 0::numeric)
       / NULLIF(
         sum(
@@ -219,8 +227,10 @@ GROUP BY
   p.nombre, 
   p.codigo, 
   pr.nombre, 
+  pr.codigo,
   c.id_grupo_producto, 
   c.id_producto, 
+  c.id_proveedor,
   prod.nombre, 
   gp.nombre, 
   c.tipo_cuota, 
@@ -277,6 +287,8 @@ CREATE INDEX IF NOT EXISTS idx_cv_fecha_orden_entrega
   ON cantidad_ventas(fecha_orden_entrega);
 CREATE INDEX IF NOT EXISTS idx_cv_nro_scop_len 
   ON cantidad_ventas(LENGTH(nro_scop));
+CREATE INDEX IF NOT EXISTS idx_cv_id_proveedor 
+  ON cantidad_ventas(id_proveedor);
 CREATE INDEX IF NOT EXISTS idx_pvo_guia_estado 
   ON tabla_pvo("GUIA", "ESTADO_SCOP");
 CREATE INDEX IF NOT EXISTS idx_pvo_fecha_pedido 
