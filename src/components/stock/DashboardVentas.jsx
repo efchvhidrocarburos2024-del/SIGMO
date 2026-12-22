@@ -1,5 +1,5 @@
 // src/components/stock/DashboardVentas.jsx
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import { supabase } from '../../supabase'
 import toast from 'react-hot-toast'
 import {
@@ -9,30 +9,37 @@ import {
 import { Card, Boton } from '../ui'
 import { fmtGLS } from '../../utils/stock'
 
-// ── Paleta de colores ─────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════
+// PALETA CORPORATIVA
+// ══════════════════════════════════════════════════════════════════
 const AZUL = '#0033A0'
 const AZUL_MEDIO = '#0057D8'
 const CYAN = '#00AEEF'
 const VERDE = '#166534'
 const ROJO = '#DC2626'
-const AMARILLO = '#D97706'
+const AMARILLO = '#EAB308'
+const AMBAR = '#F97316'
+const MORADO = '#7C3AED'
 const GRIS = '#6b7280'
 const GRIS_CLARO = '#F1F5F9'
+const GRIS_BORDE = '#E5E7EB'
 
-// ── Mapeo de color por ESTADO_SCOP (regla de negocio) ─────────────
+// ══════════════════════════════════════════════════════════════════
+// COLORES DE ESTADO SCOP (regla de negocio)
+// ══════════════════════════════════════════════════════════════════
 const ESTADO_COLOR = {
-  'SOLICITADA': '#EAB308',
-  'VENDIDA': '#EAB308',
-  'POR DESPACHAR': '#166534',
-  'DESPACHADA': '#166534',
-  'CERRADA': '#166534',
-  'RECHAZADA': '#DC2626',
-  'ANULADA': '#DC2626',
+  'SOLICITADA': AMARILLO,
+  'VENDIDA': AMBAR,
+  'POR DESPACHAR': VERDE,
+  'DESPACHADA': VERDE,
+  'CERRADA': VERDE,
+  'RECHAZADA': ROJO,
+  'ANULADA': ROJO,
 }
 
 const ESTADO_BG = {
   'SOLICITADA': '#FEF3C7',
-  'VENDIDA': '#FEF3C7',
+  'VENDIDA': '#FFEDD5',
   'POR DESPACHAR': '#DCFCE7',
   'DESPACHADA': '#DCFCE7',
   'CERRADA': '#DCFCE7',
@@ -40,10 +47,21 @@ const ESTADO_BG = {
   'ANULADA': '#FEE2E2',
 }
 
-const COLORES_PASTEL = ['#0033A0', '#0057D8', '#00AEEF', '#166534', '#D97706', '#DC2626', '#6b7280', '#8B5CF6']
+const COLORES_GRAFICO = ['#0033A0', '#0057D8', '#00AEEF', '#166534', '#EAB308', '#F97316', '#DC2626', '#7C3AED']
 
-// ── Utilidades de formato ─────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════
+// HELPERS
+// ══════════════════════════════════════════════════════════════════
 const fmtFecha = (d) => {
+  if (!d) return '—'
+  const fecha = new Date(d)
+  const dd = String(fecha.getDate()).padStart(2, '0')
+  const mm = String(fecha.getMonth() + 1).padStart(2, '0')
+  const yy = String(fecha.getFullYear()).slice(2)
+  return `${dd}/${mm}/${yy}`
+}
+
+const fmtFechaCompleta = (d) => {
   if (!d) return '—'
   const fecha = new Date(d)
   const dd = String(fecha.getDate()).padStart(2, '0')
@@ -57,55 +75,104 @@ const fmtFecha = (d) => {
 const fmtMoneda = (n) =>
   new Intl.NumberFormat('es-PE', { style: 'currency', currency: 'PEN', maximumFractionDigits: 0 }).format(Number(n || 0))
 
+const hoyISO = () => new Date().toISOString().slice(0, 10)
+
+const diasEntre = (d1, d2) => Math.ceil((new Date(d2) - new Date(d1)) / 86400000)
+
+// ══════════════════════════════════════════════════════════════════
+// COMPONENTE PRINCIPAL
+// ══════════════════════════════════════════════════════════════════
 export default function DashboardVentas({ rol, permisos, onVolver, modo = 'ventas' }) {
-  // ── Estado de datos ─────────────────────────────────────────────
+  // ── Estado de datos ──
   const [filas, setFilas] = useState([])
   const [kpis, setKpis] = useState(null)
   const [cargando, setCargando] = useState(true)
   const [ultimaActualizacion, setUltimaActualizacion] = useState(null)
 
-  // ── Filtros comunes ─────────────────────────────────────────────
-  const hoy = new Date().toISOString().slice(0, 10)
-  const [fecha, setFecha] = useState(hoy)
+  // ── Slider de fecha ──
+  const [fechaDesde, setFechaDesde] = useState(hoyISO())
+  const [fechaHasta, setFechaHasta] = useState(hoyISO())
+  const [modoPersonalizado, setModoPersonalizado] = useState(false)
+
+  // ── Filtros ──
   const [filtroPlanta, setFiltroPlanta] = useState('')
+  const [filtroProveedor, setFiltroProveedor] = useState('')
   const [filtroAsesor, setFiltroAsesor] = useState('')
   const [filtroProducto, setFiltroProducto] = useState('')
   const [filtroCliente, setFiltroCliente] = useState('')
   const [filtroEstado, setFiltroEstado] = useState('')
   const [busqueda, setBusqueda] = useState('')
 
-  // ── Filtros específicos modo "pedidos" ──────────────────────────
-  const [filtroProveedor, setFiltroProveedor] = useState('')
-  const [estadosActivos, setEstadosActivos] = useState([])
-
-  // ── Paginación y ordenamiento ───────────────────────────────────
+  // ── Paginación y ordenamiento ──
   const [pagina, setPagina] = useState(1)
   const [filasPorPagina, setFilasPorPagina] = useState(25)
   const [ordenCampo, setOrdenCampo] = useState('galonaje')
   const [ordenDir, setOrdenDir] = useState('desc')
 
-  // ── Config según modo ───────────────────────────────────────────
+  // ── Tarjeta KPI activa (filtro) ──
+  const [kpiActivo, setKpiActivo] = useState('')
+
+  // ── Config según modo ──
   const esPedidos = modo === 'pedidos'
   const vistaSQL = esPedidos ? 'vw_control_registro_pedidos' : 'vw_dashboard_ventas_detalle'
   const funcionKPIs = esPedidos ? 'fn_kpis_registro_pedidos' : 'fn_kpis_ventas_detalle'
   const titulo = esPedidos ? 'CONTROL DE REGISTRO DE PEDIDOS' : 'DASHBOARD DE VENTAS'
   const icono = esPedidos ? '📋' : '📊'
 
-  // ── Carga de datos ──────────────────────────────────────────────
+  // ── Presets de fecha ──
+  const aplicarPreset = (preset) => {
+    setModoPersonalizado(false)
+    const hoy = new Date()
+    const hoyStr = hoy.toISOString().slice(0, 10)
+    switch (preset) {
+      case 'hoy':
+        setFechaDesde(hoyStr)
+        setFechaHasta(hoyStr)
+        break
+      case 'ayer':
+        const ayer = new Date(hoy); ayer.setDate(hoy.getDate() - 1)
+        setFechaDesde(ayer.toISOString().slice(0, 10))
+        setFechaHasta(ayer.toISOString().slice(0, 10))
+        break
+      case '7d':
+        const d7 = new Date(hoy); d7.setDate(hoy.getDate() - 7)
+        setFechaDesde(d7.toISOString().slice(0, 10))
+        setFechaHasta(hoyStr)
+        break
+      case '30d':
+        const d30 = new Date(hoy); d30.setDate(hoy.getDate() - 30)
+        setFechaDesde(d30.toISOString().slice(0, 10))
+        setFechaHasta(hoyStr)
+        break
+      case 'mes':
+        const primerDia = new Date(hoy.getFullYear(), hoy.getMonth(), 1)
+        setFechaDesde(primerDia.toISOString().slice(0, 10))
+        setFechaHasta(hoyStr)
+        break
+      case 'custom':
+        setModoPersonalizado(true)
+        break
+      default:
+        break
+    }
+    setPagina(1)
+  }
+
+  // ── Carga de datos ──
   const cargar = useCallback(async () => {
     setCargando(true)
     try {
       const { data: k } = await supabase.rpc(funcionKPIs, {
-        p_desde: fecha,
-        p_hasta: fecha
+        p_desde: fechaDesde,
+        p_hasta: fechaHasta
       })
       setKpis(k)
 
       let q = supabase
         .from(vistaSQL)
         .select('*')
-        .gte('fecha_registro', `${fecha}T00:00:00`)
-        .lte('fecha_registro', `${fecha}T23:59:59`)
+        .gte('fecha_registro', `${fechaDesde}T00:00:00`)
+        .lte('fecha_registro', `${fechaHasta}T23:59:59`)
 
       if (filtroPlanta) q = q.eq('planta', filtroPlanta)
       if (filtroAsesor) q = q.eq('asesor', filtroAsesor)
@@ -113,7 +180,6 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
       if (filtroCliente) q = q.ilike('cliente', `%${filtroCliente}%`)
       if (filtroProveedor) q = q.eq('proveedor', filtroProveedor)
       if (filtroEstado) q = q.eq('estado_scop', filtroEstado)
-      if (estadosActivos.length > 0) q = q.in('estado_scop', estadosActivos)
       if (busqueda) {
         q = q.or(`placa_ventas.ilike.%${busqueda}%,placa_pvo.ilike.%${busqueda}%,nro_scop.ilike.%${busqueda}%,conductor.ilike.%${busqueda}%,cliente.ilike.%${busqueda}%`)
       }
@@ -128,69 +194,73 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
     } finally {
       setCargando(false)
     }
-  }, [fecha, filtroPlanta, filtroAsesor, filtroProducto, filtroCliente, filtroEstado, filtroProveedor, busqueda, estadosActivos, vistaSQL, funcionKPIs])
+  }, [fechaDesde, fechaHasta, filtroPlanta, filtroAsesor, filtroProducto, filtroCliente, filtroEstado, filtroProveedor, busqueda, vistaSQL, funcionKPIs])
 
   useEffect(() => { cargar() }, [cargar])
 
-  // ── Datos para gráficos ─────────────────────────────────────────
-  const porPlanta = {}
-  filas.forEach((f) => {
-    porPlanta[f.planta] = porPlanta[f.planta] || { planta: f.planta, galonaje: 0 }
-    porPlanta[f.planta].galonaje += Number(f.galonaje || 0)
-  })
-  const datosPlanta = Object.values(porPlanta).sort((a, b) => b.galonaje - a.galonaje).slice(0, 10)
+  // ── Datos para gráficos ──
+  const porPlanta = useMemo(() => {
+    const agg = {}
+    filas.forEach((f) => {
+      agg[f.planta] = agg[f.planta] || { planta: f.planta, galonaje: 0 }
+      agg[f.planta].galonaje += Number(f.galonaje || 0)
+    })
+    return Object.values(agg).sort((a, b) => b.galonaje - a.galonaje).slice(0, 10)
+  }, [filas])
 
-  const porProducto = {}
-  filas.forEach((f) => {
-    porProducto[f.producto] = porProducto[f.producto] || { producto: f.producto, galonaje: 0 }
-    porProducto[f.producto].galonaje += Number(f.galonaje || 0)
-  })
-  const totalGalonaje = Object.values(porProducto).reduce((a, b) => a + b.galonaje, 0)
-  const datosProducto = Object.values(porProducto)
-    .map((d) => ({ ...d, porcentaje: totalGalonaje > 0 ? Math.round((d.galonaje / totalGalonaje) * 100) : 0 }))
-    .sort((a, b) => b.galonaje - a.galonaje)
-    .slice(0, 6)
+  const porProducto = useMemo(() => {
+    const agg = {}
+    filas.forEach((f) => {
+      agg[f.producto] = agg[f.producto] || { producto: f.producto, galonaje: 0 }
+      agg[f.producto].galonaje += Number(f.galonaje || 0)
+    })
+    const total = Object.values(agg).reduce((a, b) => a + b.galonaje, 0)
+    return Object.values(agg)
+      .map((d) => ({ ...d, porcentaje: total > 0 ? Math.round((d.galonaje / total) * 100) : 0 }))
+      .sort((a, b) => b.galonaje - a.galonaje)
+      .slice(0, 6)
+  }, [filas])
 
-  const porAsesor = {}
-  filas.forEach((f) => {
-    const key = f.asesor || 'SIN ASESOR'
-    porAsesor[key] = porAsesor[key] || { asesor: key, galonaje: 0 }
-    porAsesor[key].galonaje += Number(f.galonaje || 0)
-  })
-  const datosAsesor = Object.values(porAsesor).sort((a, b) => b.galonaje - a.galonaje).slice(0, 5)
+  const porEstado = useMemo(() => {
+    const agg = {}
+    filas.forEach((f) => {
+      const key = f.estado_scop || 'SIN ESTADO'
+      agg[key] = agg[key] || { estado: key, galonaje: 0, cantidad: 0 }
+      agg[key].galonaje += Number(f.galonaje || 0)
+      agg[key].cantidad += 1
+    })
+    return Object.values(agg).sort((a, b) => b.galonaje - a.galonaje)
+  }, [filas])
 
-  // Galonaje por estado (modo pedidos)
-  const porEstado = {}
-  filas.forEach((f) => {
-    const key = f.estado_scop || 'SIN ESTADO'
-    porEstado[key] = porEstado[key] || { estado: key, galonaje: 0, cantidad: 0 }
-    porEstado[key].galonaje += Number(f.galonaje || 0)
-    porEstado[key].cantidad += 1
-  })
-  const datosEstado = Object.values(porEstado).sort((a, b) => b.galonaje - a.galonaje)
-
-  // ── Ordenamiento y paginación ───────────────────────────────────
-  const filasOrdenadas = [...filas].sort((a, b) => {
-    const valA = a[ordenCampo]
-    const valB = b[ordenCampo]
-    if (valA === valB) return 0
-    if (valA === null || valA === undefined) return 1
-    if (valB === null || valB === undefined) return -1
-    const cmp = typeof valA === 'number' ? valA - valB : String(valA).localeCompare(String(valB))
-    return ordenDir === 'asc' ? cmp : -cmp
-  })
+  // ── Ordenamiento y paginación ──
+  const filasOrdenadas = useMemo(() => {
+    let r = [...filas]
+    if (kpiActivo === 'galonaje') r.sort((a, b) => Number(b.galonaje || 0) - Number(a.galonaje || 0))
+    else if (kpiActivo === 'monto') r.sort((a, b) => Number(b.monto || 0) - Number(a.monto || 0))
+    else if (kpiActivo === 'pedidos') r.sort((a, b) => String(a.asesor || '').localeCompare(String(b.asesor || '')))
+    else if (kpiActivo === 'clientes') r.sort((a, b) => String(a.cliente || '').localeCompare(String(b.cliente || '')))
+    else {
+      r.sort((a, b) => {
+        const valA = a[ordenCampo]
+        const valB = b[ordenCampo]
+        if (valA === valB) return 0
+        if (valA === null || valA === undefined) return 1
+        if (valB === null || valB === undefined) return -1
+        const cmp = typeof valA === 'number' ? valA - valB : String(valA).localeCompare(String(valB))
+        return ordenDir === 'asc' ? cmp : -cmp
+      })
+    }
+    return r
+  }, [filas, ordenCampo, ordenDir, kpiActivo])
 
   const totalFilas = filasOrdenadas.length
   const totalPaginas = Math.ceil(totalFilas / filasPorPagina)
   const filasPaginadas = filasOrdenadas.slice((pagina - 1) * filasPorPagina, pagina * filasPorPagina)
 
   const handleOrden = (campo) => {
-    if (ordenCampo === campo) {
-      setOrdenDir(ordenDir === 'asc' ? 'desc' : 'asc')
-    } else {
-      setOrdenCampo(campo)
-      setOrdenDir('desc')
-    }
+    setKpiActivo('')
+    if (ordenCampo === campo) setOrdenDir(ordenDir === 'asc' ? 'desc' : 'asc')
+    else { setOrdenCampo(campo); setOrdenDir('desc') }
   }
 
   const getIconoOrden = (campo) => {
@@ -198,66 +268,28 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
     return ordenDir === 'asc' ? ' ↑' : ' ↓'
   }
 
-  // ── Toggle de estado (modo pedidos) ─────────────────────────────
-  const toggleEstado = (estado) => {
-    setEstadosActivos(prev =>
-      prev.includes(estado) ? prev.filter(e => e !== estado) : [...prev, estado]
-    )
-  }
-
-  // ── KPI Card ────────────────────────────────────────────────────
-  const kpiCard = (titulo, valor, sub, color, icono) => (
-    <Card
-      style={{
-        padding: '14px 12px',
-        textAlign: 'center',
-        background: `linear-gradient(135deg, ${color} 0%, ${color}dd 100%)`,
-        color: 'white',
-        boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
-        border: 'none',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        minHeight: '130px'
-      }}
-    >
-      <div style={{ fontSize: '22px', marginBottom: '4px', lineHeight: 1 }}>{icono}</div>
-      <div style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.5px', opacity: 0.95, marginBottom: '6px', lineHeight: 1.2, wordWrap: 'break-word', whiteSpace: 'normal', maxWidth: '100%', textTransform: 'uppercase' }}>
-        {titulo}
-      </div>
-      <div style={{ fontSize: '20px', fontWeight: 900, margin: '4px 0', lineHeight: 1.1, wordWrap: 'break-word', overflowWrap: 'break-word', maxWidth: '100%' }}>
-        {valor}
-      </div>
-      <div style={{ fontSize: '10px', opacity: 0.9, lineHeight: 1.2, wordWrap: 'break-word', whiteSpace: 'normal', maxWidth: '100%' }}>
-        {sub}
-      </div>
-    </Card>
-  )
-
-  // ── Badges ──────────────────────────────────────────────────────
+  // ── Badges ──
   const getMatchBadge = (match) => {
     switch (match) {
-      case 'match': return { label: '✅ Match', color: VERDE, bg: '#DCFCE7' }
-      case 'diferente': return { label: '❌ Diferente', color: ROJO, bg: '#FEE2E2' }
-      case 'sin_pvo': return { label: '⚠️ Sin PVO', color: AMARILLO, bg: '#FEF3C7' }
-      case 'sin_venta': return { label: '⚠️ Sin Venta', color: GRIS, bg: '#F3F4F6' }
+      case 'match': return { label: '✅ MATCH', color: VERDE, bg: '#DCFCE7' }
+      case 'diferente': return { label: '❌ DIFF', color: ROJO, bg: '#FEE2E2' }
+      case 'sin_pvo': return { label: '❓ SIN PVO', color: GRIS, bg: '#F3F4F6' }
+      case 'sin_venta': return { label: '⚠️ SIN VENTA', color: AMBAR, bg: '#FEF3C7' }
       default: return { label: '—', color: GRIS, bg: '#F3F4F6' }
     }
   }
 
   const getEstadoBadge = (estado) => {
     if (!estado) return { label: '—', color: GRIS, bg: '#F3F4F6' }
-    return {
-      label: estado,
-      color: ESTADO_COLOR[estado] || GRIS,
-      bg: ESTADO_BG[estado] || '#F3F4F6'
-    }
+    return { label: estado, color: ESTADO_COLOR[estado] || GRIS, bg: ESTADO_BG[estado] || '#F3F4F6' }
   }
 
+  // ════════════════════════════════════════════════════════════════
+  // RENDER
+  // ════════════════════════════════════════════════════════════════
   if (cargando) {
     return (
-      <div style={{ padding: 40, textAlign: 'center', color: GRIS }}>
+      <div style={{ padding: 40, textAlign: 'center', color: GRIS, minHeight: '100vh', background: GRIS_CLARO }}>
         <div style={{ fontSize: '48px', marginBottom: '16px' }}>{icono}</div>
         <div style={{ fontSize: '16px', fontWeight: 600 }}>Cargando {titulo}…</div>
       </div>
@@ -266,181 +298,239 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
 
   return (
     <div style={{ minHeight: '100vh', backgroundColor: GRIS_CLARO }}>
-      {/* Header */}
+      {/* ═══ HEADER ═══ */}
       <header style={{
         background: `linear-gradient(118deg, #001B5E 0%, ${AZUL} 45%, ${AZUL_MEDIO} 78%, ${CYAN} 100%)`,
         padding: '16px 40px',
         boxShadow: '0 4px 12px rgba(0,27,94,0.3)',
         borderBottom: `3px solid ${CYAN}`,
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center'
+        display: 'flex', justifyContent: 'space-between', alignItems: 'center'
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
           <button onClick={onVolver} style={{
-            background: 'rgba(255,255,255,0.15)',
-            border: '1px solid rgba(255,255,255,0.3)',
-            color: 'white', padding: '8px 16px', borderRadius: '6px',
-            cursor: 'pointer', fontSize: '13px', fontWeight: 600
+            background: 'rgba(255,255,255,0.15)', border: '1px solid rgba(255,255,255,0.3)',
+            color: 'white', padding: '8px 16px', borderRadius: '6px', cursor: 'pointer', fontSize: '13px', fontWeight: 600
           }}>← Volver al Menú</button>
           <div style={{
-            width: '48px', height: '48px', display: 'grid', placeItems: 'center',
-            fontSize: '24px', borderRadius: '12px',
-            background: 'rgba(255,255,255,0.2)', border: '1px solid rgba(255,255,255,0.3)'
+            width: '48px', height: '48px', display: 'grid', placeItems: 'center', fontSize: '24px',
+            borderRadius: '12px', background: 'rgba(255,255,255,0.2)', border: '1px solid rgba(255,255,255,0.3)'
           }}>{icono}</div>
           <div>
-            <h1 style={{ margin: 0, color: 'white', fontSize: '22px', fontWeight: 900, letterSpacing: '0.5px' }}>
-              {titulo}
-            </h1>
+            <h1 style={{ margin: 0, color: 'white', fontSize: '22px', fontWeight: 900, letterSpacing: '0.5px' }}>{titulo}</h1>
             <div style={{ color: 'rgba(255,255,255,0.8)', fontSize: '11px', marginTop: '2px' }}>
               {ultimaActualizacion && `🕐 Actualizado: ${ultimaActualizacion.toLocaleString('es-PE')}`}
             </div>
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span style={{
-            width: '10px', height: '10px', borderRadius: '50%',
-            background: '#10B981', boxShadow: '0 0 8px rgba(16,185,129,0.6)',
-            animation: 'pulse 2s infinite'
-          }} />
+          <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#10B981', boxShadow: '0 0 8px rgba(16,185,129,0.6)', animation: 'pulse 2s infinite' }} />
           <span style={{ color: 'white', fontSize: '12px', fontWeight: 600 }}>En vivo</span>
         </div>
       </header>
 
-      {/* Layout: Sidebar + Contenido */}
-      <div style={{ display: 'flex', gap: '16px', padding: '20px 40px', maxWidth: '1800px', margin: '0 auto' }}>
+      {/* ═══ ZONA SUPERIOR: Panel Lateral + Área Principal ═══ */}
+      <div style={{ display: 'flex', gap: '16px', padding: '20px 40px', maxWidth: '1920px', margin: '0 auto' }}>
 
-        {/* Sidebar (solo modo pedidos) */}
-        {esPedidos && (
-          <aside style={{ width: '220px', flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <Card style={{ padding: '12px', border: `2px solid ${AZUL}` }}>
-              <div style={{ background: AZUL, color: 'white', padding: '6px 10px', margin: '-12px -12px 10px -12px', fontSize: '12px', fontWeight: 800, textAlign: 'center' }}>
-                🏭 Planta
-              </div>
-              <select value={filtroPlanta} onChange={(e) => setFiltroPlanta(e.target.value)}
-                style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #D1D5DB', fontSize: '12px' }}>
-                <option value="">Todas</option>
-                {[...new Set(filas.map(f => f.planta).filter(Boolean))].sort().map(p => (
-                  <option key={p} value={p}>{p}</option>
-                ))}
-              </select>
-            </Card>
+        {/* ── PANEL LATERAL (22%) ── */}
+        <aside style={{ width: '22%', flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '12px' }}>
 
-            <Card style={{ padding: '12px', border: `2px solid ${AZUL}` }}>
-              <div style={{ background: AZUL, color: 'white', padding: '6px 10px', margin: '-12px -12px 10px -12px', fontSize: '12px', fontWeight: 800, textAlign: 'center' }}>
-                🏢 Proveedor
-              </div>
-              <select value={filtroProveedor} onChange={(e) => setFiltroProveedor(e.target.value)}
-                style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #D1D5DB', fontSize: '12px' }}>
-                <option value="">Todos</option>
-                {[...new Set(filas.map(f => f.proveedor).filter(Boolean))].sort().map(p => (
-                  <option key={p} value={p}>{p}</option>
-                ))}
-              </select>
-            </Card>
+          {/* 🏭 Planta */}
+          <Card style={{ padding: '12px', border: `2px solid ${AZUL}`, boxShadow: '0 2px 8px rgba(0,0,0,0.08)' }}>
+            <div style={{ background: AZUL, color: 'white', padding: '8px 10px', margin: '-12px -12px 10px -12px', fontSize: '13px', fontWeight: 800, textAlign: 'center', borderRadius: '0' }}>
+              🏭 Planta
+            </div>
+            <select value={filtroPlanta} onChange={(e) => { setFiltroPlanta(e.target.value); setPagina(1) }}
+              style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #D1D5DB', fontSize: '13px', background: 'white' }}>
+              <option value="">Todas</option>
+              {[...new Set(filas.map(f => f.planta).filter(Boolean))].sort().map(p => (
+                <option key={p} value={p}>{p}</option>
+              ))}
+            </select>
+          </Card>
 
-            <Card style={{ padding: '12px', border: `2px solid ${AZUL}` }}>
-              <div style={{ background: AZUL, color: 'white', padding: '6px 10px', margin: '-12px -12px 10px -12px', fontSize: '12px', fontWeight: 800, textAlign: 'center' }}>
-                👤 Asesor
-              </div>
-              <div style={{ maxHeight: '200px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <button onClick={() => setFiltroAsesor('')}
+          {/* 🤝 Proveedor */}
+          <Card style={{ padding: '12px', border: `2px solid ${AZUL}`, boxShadow: '0 2px 8px rgba(0,0,0,0.08)' }}>
+            <div style={{ background: AZUL, color: 'white', padding: '8px 10px', margin: '-12px -12px 10px -12px', fontSize: '13px', fontWeight: 800, textAlign: 'center' }}>
+              🤝 Proveedor
+            </div>
+            <select value={filtroProveedor} onChange={(e) => { setFiltroProveedor(e.target.value); setPagina(1) }}
+              style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #D1D5DB', fontSize: '13px', background: 'white' }}>
+              <option value="">Todos</option>
+              {[...new Set(filas.map(f => f.proveedor).filter(Boolean))].sort().map(p => (
+                <option key={p} value={p}>{p}</option>
+              ))}
+            </select>
+          </Card>
+
+          {/* 🧑‍💼 Asesor */}
+          <Card style={{ padding: '12px', border: `2px solid ${AZUL}`, boxShadow: '0 2px 8px rgba(0,0,0,0.08)' }}>
+            <div style={{ background: AZUL, color: 'white', padding: '8px 10px', margin: '-12px -12px 10px -12px', fontSize: '13px', fontWeight: 800, textAlign: 'center' }}>
+              🧑‍💼 Asesor
+            </div>
+            <div style={{ maxHeight: '180px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              <button onClick={() => { setFiltroAsesor(''); setPagina(1) }}
+                style={{
+                  padding: '8px 10px', borderRadius: '4px', border: '1px solid #D1D5DB',
+                  background: !filtroAsesor ? AZUL : 'white',
+                  color: !filtroAsesor ? 'white' : '#374151',
+                  fontSize: '12px', cursor: 'pointer', textAlign: 'left', fontWeight: 700
+                }}>TODOS</button>
+              {[...new Set(filas.map(f => f.asesor).filter(Boolean))].sort().map(a => (
+                <button key={a} onClick={() => { setFiltroAsesor(a); setPagina(1) }}
                   style={{
-                    padding: '6px 10px', borderRadius: '4px', border: '1px solid #D1D5DB',
-                    background: !filtroAsesor ? AZUL : 'white',
-                    color: !filtroAsesor ? 'white' : '#374151',
+                    padding: '8px 10px', borderRadius: '4px', border: '1px solid #D1D5DB',
+                    background: filtroAsesor === a ? AZUL : 'white',
+                    color: filtroAsesor === a ? 'white' : '#374151',
                     fontSize: '11px', cursor: 'pointer', textAlign: 'left', fontWeight: 600
-                  }}>TODOS</button>
-                {[...new Set(filas.map(f => f.asesor).filter(Boolean))].sort().map(a => (
-                  <button key={a} onClick={() => setFiltroAsesor(a)}
-                    style={{
-                      padding: '6px 10px', borderRadius: '4px', border: '1px solid #D1D5DB',
-                      background: filtroAsesor === a ? AZUL : 'white',
-                      color: filtroAsesor === a ? 'white' : '#374151',
-                      fontSize: '11px', cursor: 'pointer', textAlign: 'left', fontWeight: 600
-                    }}>
-                    {a}
-                  </button>
-                ))}
-              </div>
-            </Card>
-          </aside>
-        )}
+                  }}>{a}</button>
+              ))}
+            </div>
+          </Card>
 
-        {/* Contenido principal */}
-        <div style={{ flex: 1, minWidth: 0 }}>
-          {/* Filtros superiores */}
-          <Card style={{ padding: '16px', marginBottom: '16px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px', alignItems: 'end' }}>
+          {/* 🎯 Estado de SCOP */}
+          <Card style={{ padding: '12px', border: `2px solid ${AZUL}`, boxShadow: '0 2px 8px rgba(0,0,0,0.08)' }}>
+            <div style={{ background: AZUL, color: 'white', padding: '8px 10px', margin: '-12px -12px 10px -12px', fontSize: '13px', fontWeight: 800, textAlign: 'center' }}>
+              🎯 Estado de SCOP
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              {['SOLICITADA', 'VENDIDA', 'POR DESPACHAR', 'DESPACHADA', 'CERRADA', 'RECHAZADA', 'ANULADA'].map(estado => {
+                const color = ESTADO_COLOR[estado] || GRIS
+                const bg = ESTADO_BG[estado] || '#F3F4F6'
+                const activo = filtroEstado === estado
+                const conteo = porEstado.find(e => e.estado === estado)?.cantidad || 0
+                return (
+                  <button key={estado} onClick={() => { setFiltroEstado(activo ? '' : estado); setPagina(1) }}
+                    style={{
+                      padding: '6px 10px', borderRadius: '6px',
+                      border: `2px solid ${color}`,
+                      background: activo ? color : bg,
+                      color: activo ? 'white' : color,
+                      fontSize: '11px', fontWeight: 800, cursor: 'pointer',
+                      textAlign: 'left', transition: 'all 0.2s',
+                      display: 'flex', justifyContent: 'space-between', alignItems: 'center'
+                    }}>
+                    <span>{estado}</span>
+                    <span style={{ background: 'rgba(255,255,255,0.3)', padding: '2px 6px', borderRadius: '10px', fontSize: '10px' }}>{conteo}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </Card>
+        </aside>
+
+        {/* ── ÁREA PRINCIPAL (78%) ── */}
+        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '16px' }}>
+
+          {/* Slider de Fecha */}
+          <Card style={{ padding: '16px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
+            <div style={{ fontSize: '12px', fontWeight: 700, color: AZUL, marginBottom: '10px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+              📅 Rango de fechas
+            </div>
+
+            {!modoPersonalizado ? (
+              <>
+                {/* Barra visual de slider */}
+                <div style={{ position: 'relative', height: '8px', background: '#E5E7EB', borderRadius: '4px', marginBottom: '12px' }}>
+                  <div style={{
+                    position: 'absolute',
+                    left: '0%',
+                    right: '0%',
+                    height: '100%',
+                    background: `linear-gradient(90deg, ${AZUL}, ${CYAN})`,
+                    borderRadius: '4px'
+                  }} />
+                  <div style={{ position: 'absolute', left: '0%', top: '50%', transform: 'translate(-50%, -50%)', width: '16px', height: '16px', borderRadius: '50%', background: AZUL, border: '2px solid white', boxShadow: '0 2px 4px rgba(0,0,0,0.2)' }} />
+                  <div style={{ position: 'absolute', right: '0%', top: '50%', transform: 'translate(50%, -50%)', width: '16px', height: '16px', borderRadius: '50%', background: CYAN, border: '2px solid white', boxShadow: '0 2px 4px rgba(0,0,0,0.2)' }} />
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: GRIS, marginBottom: '12px', fontWeight: 600 }}>
+                  <span>{fmtFecha(fechaDesde)}</span>
+                  <span>{fmtFecha(fechaHasta)}</span>
+                </div>
+
+                {/* Presets */}
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '8px' }}>
+                  {[
+                    { id: 'hoy', label: 'Hoy' },
+                    { id: 'ayer', label: 'Ayer' },
+                    { id: '7d', label: '7 días' },
+                    { id: '30d', label: '30 días' },
+                    { id: 'mes', label: 'Este mes' },
+                    { id: 'custom', label: 'Personalizado' },
+                  ].map(p => (
+                    <button key={p.id} onClick={() => aplicarPreset(p.id)}
+                      style={{
+                        padding: '6px 12px', borderRadius: '14px',
+                        border: '1px solid #D1D5DB',
+                        background: 'white',
+                        color: '#374151',
+                        fontSize: '11px', fontWeight: 700, cursor: 'pointer',
+                        transition: 'all 0.2s'
+                      }}>
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div style={{ fontSize: '11px', color: GRIS, textAlign: 'center' }}>
+                  Mostrando: {fmtFecha(fechaDesde)} → {fmtFecha(fechaHasta)} ({diasEntre(fechaDesde, fechaHasta) + 1} {diasEntre(fechaDesde, fechaHasta) === 0 ? 'día' : 'días'})
+                </div>
+              </>
+            ) : (
+              <>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
+                  <div>
+                    <label style={{ fontSize: '11px', fontWeight: 700, color: GRIS, display: 'block', marginBottom: '4px' }}>Desde</label>
+                    <input type="date" value={fechaDesde} onChange={(e) => setFechaDesde(e.target.value)}
+                      style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #D1D5DB', fontSize: '13px' }} />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: '11px', fontWeight: 700, color: GRIS, display: 'block', marginBottom: '4px' }}>Hasta</label>
+                    <input type="date" value={fechaHasta} onChange={(e) => setFechaHasta(e.target.value)}
+                      style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #D1D5DB', fontSize: '13px' }} />
+                  </div>
+                </div>
+                <button onClick={() => setModoPersonalizado(false)}
+                  style={{ padding: '6px 12px', borderRadius: '14px', border: '1px solid #D1D5DB', background: 'white', color: '#374151', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}>
+                  ← Volver a presets
+                </button>
+              </>
+            )}
+          </Card>
+
+          {/* Filtros de búsqueda + botones */}
+          <Card style={{ padding: '16px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr auto', gap: '12px', alignItems: 'end' }}>
               <div>
-                <label style={{ fontSize: '11px', fontWeight: 700, color: AZUL, display: 'block', marginBottom: '4px', textTransform: 'uppercase' }}>📅 Fecha</label>
-                <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)}
-                  style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '13px' }} />
+                <label style={{ fontSize: '11px', fontWeight: 700, color: AZUL, display: 'block', marginBottom: '4px', textTransform: 'uppercase' }}>🔍 Buscar cliente</label>
+                <input type="text" value={filtroCliente} onChange={(e) => { setFiltroCliente(e.target.value); setPagina(1) }}
+                  placeholder="Buscar cliente..."
+                  style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '13px' }} />
               </div>
-              {!esPedidos && (
-                <div>
-                  <label style={{ fontSize: '11px', fontWeight: 700, color: AZUL, display: 'block', marginBottom: '4px', textTransform: 'uppercase' }}>🏭 Planta</label>
-                  <select value={filtroPlanta} onChange={(e) => setFiltroPlanta(e.target.value)}
-                    style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '13px' }}>
-                    <option value="">Todas</option>
-                    {[...new Set(filas.map(f => f.planta).filter(Boolean))].sort().map(p => <option key={p} value={p}>{p}</option>)}
-                  </select>
-                </div>
-              )}
-              {!esPedidos && (
-                <div>
-                  <label style={{ fontSize: '11px', fontWeight: 700, color: AZUL, display: 'block', marginBottom: '4px', textTransform: 'uppercase' }}>👤 Asesor</label>
-                  <select value={filtroAsesor} onChange={(e) => setFiltroAsesor(e.target.value)}
-                    style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '13px' }}>
-                    <option value="">Todos</option>
-                    {[...new Set(filas.map(f => f.asesor).filter(Boolean))].sort().map(a => <option key={a} value={a}>{a}</option>)}
-                  </select>
-                </div>
-              )}
               <div>
                 <label style={{ fontSize: '11px', fontWeight: 700, color: AZUL, display: 'block', marginBottom: '4px', textTransform: 'uppercase' }}>⛽ Producto</label>
-                <select value={filtroProducto} onChange={(e) => setFiltroProducto(e.target.value)}
-                  style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '13px' }}>
+                <select value={filtroProducto} onChange={(e) => { setFiltroProducto(e.target.value); setPagina(1) }}
+                  style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '13px' }}>
                   <option value="">Todos</option>
                   {[...new Set(filas.map(f => f.producto).filter(Boolean))].sort().map(p => <option key={p} value={p}>{p}</option>)}
                 </select>
               </div>
               <div>
-                <label style={{ fontSize: '11px', fontWeight: 700, color: AZUL, display: 'block', marginBottom: '4px', textTransform: 'uppercase' }}>🏢 Cliente</label>
-                <input type="text" value={filtroCliente} onChange={(e) => setFiltroCliente(e.target.value)}
-                  placeholder="Buscar cliente..."
-                  style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '13px' }} />
-              </div>
-              <div>
-                <label style={{ fontSize: '11px', fontWeight: 700, color: AZUL, display: 'block', marginBottom: '4px', textTransform: 'uppercase' }}>📦 Estado SCOP</label>
-                <select value={filtroEstado} onChange={(e) => setFiltroEstado(e.target.value)}
-                  style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '13px' }}>
-                  <option value="">Todos</option>
-                  <option value="SOLICITADA">SOLICITADA</option>
-                  <option value="VENDIDA">VENDIDA</option>
-                  <option value="POR DESPACHAR">POR DESPACHAR</option>
-                  <option value="DESPACHADA">DESPACHADA</option>
-                  <option value="CERRADA">CERRADA</option>
-                  <option value="RECHAZADA">RECHAZADA</option>
-                  <option value="ANULADA">ANULADA</option>
-                </select>
-              </div>
-              <div>
-                <label style={{ fontSize: '11px', fontWeight: 700, color: AZUL, display: 'block', marginBottom: '4px', textTransform: 'uppercase' }}>🔍 Buscar</label>
-                <input type="text" value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
+                <label style={{ fontSize: '11px', fontWeight: 700, color: AZUL, display: 'block', marginBottom: '4px', textTransform: 'uppercase' }}>🔎 SCOP/Placa</label>
+                <input type="text" value={busqueda} onChange={(e) => { setBusqueda(e.target.value); setPagina(1) }}
                   placeholder="SCOP / Placa / Conductor..."
-                  style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '13px' }} />
+                  style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '13px' }} />
               </div>
               <div style={{ display: 'flex', gap: '8px' }}>
-                <Boton variante="outline" onClick={cargar} style={{ flex: 1 }}>🔄 Actualizar</Boton>
+                <Boton variante="outline" onClick={cargar}>🔄</Boton>
                 <Boton variante="primary" onClick={() => {
-                  const csv = ['Planta,Proveedor,Asesor,Producto,Galonaje,Cliente,Conductor,Placa Ventas,Placa PVO,Match,SCOP,Estado SCOP,Tipo Negocio,Facturador,Fecha Registro',
-                    ...filasOrdenadas.map(f => `${f.planta},${f.proveedor || ''},${f.asesor || ''},${f.producto},${f.galonaje},${f.cliente || ''},${f.conductor || ''},${f.placa_ventas || ''},${f.placa_pvo || ''},${f.match_placas},${f.nro_scop || ''},${f.estado_scop || ''},${f.tipo_negocio || ''},${f.facturador || ''},${fmtFecha(f.fecha_registro)}`)
+                  const csv = ['Planta,Proveedor,Asesor,Producto,Galonaje,Cliente,Placa Cisterna,Placa PVO,Match,SCOP,Estado SCOP,Fecha OD',
+                    ...filasOrdenadas.map(f => `${f.planta},${f.proveedor || ''},${f.asesor || ''},${f.producto},${f.galonaje},${f.cliente || ''},${f.placa_cisterna || ''},${f.placa_pvo || ''},${f.match_placas || ''},${f.nro_scop || ''},${f.estado_scop || ''},${fmtFecha(f.fecha_od)}`)
                   ].join('\n')
                   const blob = new Blob(['\ufeff' + csv], { type: 'text/csv' })
                   const a = document.createElement('a')
                   a.href = URL.createObjectURL(blob)
-                  a.download = `${esPedidos ? 'registro_pedidos' : 'ventas_detalle'}_${fecha}.csv`
+                  a.download = `registro_pedidos_${fechaDesde}_${fechaHasta}.csv`
                   a.click()
                   toast.success('CSV exportado')
                 }}>📥 CSV</Boton>
@@ -448,245 +538,209 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
             </div>
           </Card>
 
-          {/* Botones de estado (solo modo pedidos) */}
-          {esPedidos && (
-            <Card style={{ padding: '12px 16px', marginBottom: '16px', border: `2px solid ${AZUL}` }}>
-              <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '12px', fontWeight: 700, color: AZUL }}>🎨 Estado de pedido:</span>
-                {['SOLICITADA', 'VENDIDA', 'POR DESPACHAR', 'DESPACHADA', 'CERRADA', 'RECHAZADA', 'ANULADA'].map(estado => {
-                  const color = ESTADO_COLOR[estado] || GRIS
-                  const bg = ESTADO_BG[estado] || '#F3F4F6'
-                  const activo = estadosActivos.includes(estado)
-                  const conteo = kpis?.[`estado_${estado.toLowerCase()}`] || 0
-                  return (
-                    <button key={estado} onClick={() => toggleEstado(estado)}
-                      style={{
-                        padding: '6px 12px', borderRadius: '6px',
-                        border: `2px solid ${color}`,
-                        background: activo ? color : bg,
-                        color: activo ? 'white' : color,
-                        fontSize: '11px', fontWeight: 800, cursor: 'pointer',
-                        transition: 'all 0.2s'
-                      }}>
-                      {estado} ({conteo})
-                    </button>
-                  )
-                })}
-              </div>
-            </Card>
-          )}
-
-          {/* KPIs */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px', marginBottom: '16px' }}>
-            {esPedidos ? (
-              <>
-                {kpiCard('GALONAJE', fmtGLS(kpis?.galonaje_total || 0), 'gls pedidos', AZUL, '⛽')}
-                {kpiCard('MONTO', fmtMoneda(kpis?.monto_total || 0), 'facturado', VERDE, '💰')}
-                {kpiCard('N° PEDIDOS', kpis?.n_pedidos || 0, `${kpis?.n_asesores || 0} asesores`, CYAN, '📋')}
-                {kpiCard('N° CISTERNAS', kpis?.n_cisternas || 0, 'placas únicas', '#7C3AED', '🚛')}
-                {kpiCard('CLIENTES', kpis?.n_clientes || 0, `ticket ${fmtMoneda(kpis?.ticket_promedio || 0)}`, '#7C3AED', '🏢')}
-                {kpiCard('PLACAS MATCH', `${kpis?.placas_match || 0}`, `${kpis?.placas_match && kpis?.n_pedidos ? Math.round((kpis.placas_match / kpis.n_pedidos) * 100) : 0}% del total`, VERDE, '✅')}
-                {kpiCard('PLACAS DIFF', `${kpis?.placas_diferente || 0}`, `${kpis?.placas_sin_pvo || 0} sin PVO`, ROJO, '❌')}
-              </>
-            ) : (
-              <>
-                {kpiCard('GALONAJE', fmtGLS(kpis?.galonaje || 0), 'gls vendidos', AZUL, '⛽')}
-                {kpiCard('MONTO', fmtMoneda(kpis?.monto || 0), 'facturado', VERDE, '💰')}
-                {kpiCard('OPERACIONES', kpis?.operaciones || 0, `${kpis?.asesores || 0} asesores`, CYAN, '📋')}
-                {kpiCard('CLIENTES', kpis?.clientes || 0, `ticket ${fmtMoneda(kpis?.ticket_promedio || 0)}`, '#7C3AED', '🏢')}
-                {kpiCard('PLACAS MATCH', `${kpis?.placas_match || 0}`, `${kpis?.placas_match && kpis?.operaciones ? Math.round((kpis.placas_match / kpis.operaciones) * 100) : 0}% del total`, VERDE, '✅')}
-                {kpiCard('PLACAS DIFF', `${kpis?.placas_diferente || 0}`, `${kpis?.placas_sin_pvo || 0} sin PVO`, ROJO, '❌')}
-              </>
-            )}
+          {/* Tarjetas KPI interactivas */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px' }}>
+            {[
+              { id: 'galonaje', titulo: 'GALONAJE', valor: fmtGLS(kpis?.galonaje_total || 0), sub: 'gls pedidos', color: AZUL, icono: '🛢️' },
+              { id: 'monto', titulo: 'MONTO', valor: fmtMoneda(kpis?.monto_total || 0), sub: 'facturado', color: VERDE, icono: '💰' },
+              { id: 'pedidos', titulo: 'N° PEDIDOS', valor: kpis?.n_pedidos || 0, sub: `${kpis?.n_asesores || 0} asesores`, color: CYAN, icono: '📋' },
+              { id: 'clientes', titulo: 'N° CLIENTES', valor: kpis?.n_clientes || 0, sub: `ticket ${fmtMoneda(kpis?.ticket_promedio || 0)}`, color: MORADO, icono: '🏢' },
+            ].map(kpi => {
+              const activo = kpiActivo === kpi.id
+              return (
+                <Card
+                  key={kpi.id}
+                  onClick={() => setKpiActivo(activo ? '' : kpi.id)}
+                  style={{
+                    padding: '16px',
+                    textAlign: 'center',
+                    background: `linear-gradient(135deg, ${kpi.color} 0%, ${kpi.color}dd 100%)`,
+                    color: 'white',
+                    boxShadow: activo ? `0 0 0 3px ${kpi.color}, 0 8px 20px rgba(0,0,0,0.25)` : '0 4px 12px rgba(0,0,0,0.15)',
+                    border: 'none',
+                    borderBottom: activo ? '3px solid rgba(255,255,255,0.9)' : '3px solid transparent',
+                    cursor: 'pointer',
+                    transition: 'all 0.35s cubic-bezier(0.34, 1.56, 0.64, 1)',
+                    transform: activo ? 'scale(1.03)' : 'scale(1)',
+                    position: 'relative',
+                  }}
+                  onMouseEnter={(e) => {
+                    if (!activo) {
+                      e.currentTarget.style.transform = 'translateY(-8px) scale(1.02)'
+                      e.currentTarget.style.boxShadow = '0 12px 24px rgba(0,0,0,0.25)'
+                      e.currentTarget.style.borderBottom = '3px solid rgba(255,255,255,0.9)'
+                    }
+                  }}
+                  onMouseLeave={(e) => {
+                    if (!activo) {
+                      e.currentTarget.style.transform = 'scale(1)'
+                      e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.15)'
+                      e.currentTarget.style.borderBottom = '3px solid transparent'
+                    }
+                  }}
+                >
+                  {activo && (
+                    <div style={{ position: 'absolute', top: '6px', right: '8px', background: 'rgba(255,255,255,0.95)', color: kpi.color, borderRadius: '50%', width: '20px', height: '20px', display: 'grid', placeItems: 'center', fontSize: '12px', fontWeight: 900 }}>✓</div>
+                  )}
+                  <div style={{ fontSize: '28px', marginBottom: '6px', filter: activo ? 'drop-shadow(0 4px 8px rgba(0,0,0,0.3))' : 'none', transition: 'filter 0.35s' }}>{kpi.icono}</div>
+                  <div style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.5px', opacity: 0.95, marginBottom: '6px', textTransform: 'uppercase' }}>{kpi.titulo}</div>
+                  <div style={{ fontSize: '22px', fontWeight: 900, margin: '4px 0' }}>{kpi.valor}</div>
+                  <div style={{ fontSize: '10px', opacity: 0.9 }}>{kpi.sub}</div>
+                </Card>
+              )
+            })}
           </div>
 
           {/* Gráficos */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '16px', marginBottom: '16px' }}>
-            {esPedidos ? (
-              <>
-                <Card style={{ padding: '16px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
-                  <h4 style={{ margin: '0 0 12px', color: AZUL, fontSize: '13px', fontWeight: 800 }}>📊 Galonaje por estado</h4>
-                  <ResponsiveContainer width="100%" height={280}>
-                    <PieChart>
-                      <Pie data={datosEstado} dataKey="galonaje" nameKey="estado" cx="50%" cy="50%" outerRadius={90}
-                        label={({ estado, galonaje }) => `${estado}: ${fmtGLS(galonaje)}`} labelLine={true}>
-                        {datosEstado.map((entry, index) => (
-                          <Cell key={`cell-${index}`} fill={ESTADO_COLOR[entry.estado] || GRIS} />
-                        ))}
-                      </Pie>
-                      <Tooltip formatter={(v) => fmtGLS(v) + ' gls'} />
-                      <Legend wrapperStyle={{ fontSize: '11px' }} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </Card>
-                <Card style={{ padding: '16px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
-                  <h4 style={{ margin: '0 0 12px', color: AZUL, fontSize: '13px', fontWeight: 800 }}>⛽ Galonaje por producto</h4>
-                  <ResponsiveContainer width="100%" height={280}>
-                    <BarChart data={datosProducto}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
-                      <XAxis dataKey="producto" tick={{ fontSize: 10 }} angle={-20} textAnchor="end" height={60} />
-                      <YAxis tick={{ fontSize: 11 }} />
-                      <Tooltip formatter={(v) => fmtGLS(v) + ' gls'} />
-                      <Bar dataKey="galonaje" fill={CYAN} radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </Card>
-                <Card style={{ padding: '16px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
-                  <h4 style={{ margin: '0 0 12px', color: AZUL, fontSize: '13px', fontWeight: 800 }}>🏭 Galonaje por planta</h4>
-                  <ResponsiveContainer width="100%" height={280}>
-                    <BarChart data={datosPlanta} layout="vertical" margin={{ left: 80 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
-                      <XAxis type="number" tick={{ fontSize: 11 }} />
-                      <YAxis type="category" dataKey="planta" tick={{ fontSize: 10 }} width={80} />
-                      <Tooltip formatter={(v) => fmtGLS(v) + ' gls'} />
-                      <Bar dataKey="galonaje" fill={AZUL} radius={[0, 4, 4, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </Card>
-              </>
-            ) : (
-              <>
-                <Card style={{ padding: '16px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
-                  <h4 style={{ margin: '0 0 12px', color: AZUL, fontSize: '13px', fontWeight: 800 }}>🏭 Galonaje por Planta</h4>
-                  <ResponsiveContainer width="100%" height={280}>
-                    <BarChart data={datosPlanta} layout="vertical" margin={{ left: 80 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
-                      <XAxis type="number" tick={{ fontSize: 11 }} />
-                      <YAxis type="category" dataKey="planta" tick={{ fontSize: 10 }} width={80} />
-                      <Tooltip formatter={(v) => fmtGLS(v) + ' gls'} />
-                      <Bar dataKey="galonaje" fill={AZUL} radius={[0, 4, 4, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </Card>
-                <Card style={{ padding: '16px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
-                  <h4 style={{ margin: '0 0 12px', color: AZUL, fontSize: '13px', fontWeight: 800 }}>⛽ Distribución por Producto</h4>
-                  <ResponsiveContainer width="100%" height={280}>
-                    <PieChart>
-                      <Pie data={datosProducto} dataKey="galonaje" nameKey="producto" cx="50%" cy="50%" outerRadius={90}
-                        label={({ producto, porcentaje }) => `${producto}: ${porcentaje}%`} labelLine={true}>
-                        {datosProducto.map((entry, index) => (
-                          <Cell key={`cell-${index}`} fill={COLORES_PASTEL[index % COLORES_PASTEL.length]} />
-                        ))}
-                      </Pie>
-                      <Tooltip formatter={(v) => fmtGLS(v) + ' gls'} />
-                      <Legend wrapperStyle={{ fontSize: '11px' }} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </Card>
-                <Card style={{ padding: '16px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
-                  <h4 style={{ margin: '0 0 12px', color: AZUL, fontSize: '13px', fontWeight: 800 }}>👤 Top 5 Asesores</h4>
-                  <ResponsiveContainer width="100%" height={280}>
-                    <BarChart data={datosAsesor}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
-                      <XAxis dataKey="asesor" tick={{ fontSize: 10 }} angle={-20} textAnchor="end" height={60} />
-                      <YAxis tick={{ fontSize: 11 }} />
-                      <Tooltip formatter={(v) => fmtGLS(v) + ' gls'} />
-                      <Bar dataKey="galonaje" fill={VERDE} radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </Card>
-              </>
-            )}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '16px' }}>
+            <Card style={{ padding: '16px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
+              <h4 style={{ margin: '0 0 12px', color: AZUL, fontSize: '13px', fontWeight: 800, textAlign: 'center' }}>📊 Galonaje por estado</h4>
+              <ResponsiveContainer width="100%" height={280}>
+                <PieChart>
+                  <Pie data={porEstado} dataKey="galonaje" nameKey="estado" cx="50%" cy="50%" outerRadius={90}
+                    label={({ estado, galonaje }) => `${estado}: ${fmtGLS(galonaje)}`} labelLine={true}>
+                    {porEstado.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={ESTADO_COLOR[entry.estado] || GRIS} />
+                    ))}
+                  </Pie>
+                  <Tooltip formatter={(v) => fmtGLS(v) + ' gls'} />
+                  <Legend wrapperStyle={{ fontSize: '11px' }} />
+                </PieChart>
+              </ResponsiveContainer>
+            </Card>
+            <Card style={{ padding: '16px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
+              <h4 style={{ margin: '0 0 12px', color: AZUL, fontSize: '13px', fontWeight: 800, textAlign: 'center' }}>⛽ Galonaje por producto</h4>
+              <ResponsiveContainer width="100%" height={280}>
+                <BarChart data={porProducto}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
+                  <XAxis dataKey="producto" tick={{ fontSize: 10 }} angle={-20} textAnchor="end" height={60} />
+                  <YAxis tick={{ fontSize: 11 }} />
+                  <Tooltip formatter={(v) => fmtGLS(v) + ' gls'} />
+                  <Bar dataKey="galonaje" fill={CYAN} radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </Card>
+            <Card style={{ padding: '16px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
+              <h4 style={{ margin: '0 0 12px', color: AZUL, fontSize: '13px', fontWeight: 800, textAlign: 'center' }}>🏭 Galonaje por planta</h4>
+              <ResponsiveContainer width="100%" height={280}>
+                <BarChart data={porPlanta} layout="vertical" margin={{ left: 80 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
+                  <XAxis type="number" tick={{ fontSize: 11 }} />
+                  <YAxis type="category" dataKey="planta" tick={{ fontSize: 10 }} width={80} />
+                  <Tooltip formatter={(v) => fmtGLS(v) + ' gls'} />
+                  <Bar dataKey="galonaje" fill={AZUL} radius={[0, 4, 4, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </Card>
+          </div>
+        </div>
+      </div>
+
+      {/* ═══ TABLA FULL-WIDTH (debajo de todo) ═══ */}
+      <div style={{ padding: '0 40px 40px 40px', maxWidth: '1920px', margin: '0 auto' }}>
+        <Card style={{ padding: 0, overflow: 'hidden', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
+          {/* Título centrado */}
+          <div style={{ padding: '14px 20px', background: `linear-gradient(90deg, ${AZUL} 0%, ${AZUL_MEDIO} 100%)`, color: 'white', textAlign: 'center' }}>
+            <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 800 }}>📋 Detalle - Registro de Pedidos</h4>
+            <div style={{ fontSize: '11px', opacity: 0.9, marginTop: '4px' }}>
+              {totalFilas} registros · Página {pagina} de {totalPaginas || 1}
+            </div>
           </div>
 
-          {/* Tabla detalle */}
-          <Card style={{ padding: 0, overflow: 'hidden', marginBottom: '20px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
-            <div style={{ padding: '12px 20px', background: `linear-gradient(90deg, ${AZUL} 0%, ${AZUL_MEDIO} 100%)`, color: 'white', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 800 }}>📋 Detalle - {esPedidos ? 'Registro de Pedidos' : 'Operaciones'}</h4>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '12px' }}>
-                <span>{totalFilas} registros · Página {pagina} de {totalPaginas || 1}</span>
-                <select value={filasPorPagina} onChange={(e) => { setFilasPorPagina(Number(e.target.value)); setPagina(1) }}
-                  style={{ padding: '4px 8px', borderRadius: '4px', border: '1px solid rgba(255,255,255,0.3)', background: 'rgba(255,255,255,0.15)', color: 'white', fontSize: '12px' }}>
-                  <option value={25}>25 / página</option>
-                  <option value={50}>50 / página</option>
-                  <option value={100}>100 / página</option>
-                </select>
-              </div>
-            </div>
+          {/* Controles de paginación */}
+          <div style={{ padding: '10px 20px', background: '#F8FAFC', borderBottom: '1px solid #E5E7EB', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '12px', fontSize: '12px' }}>
+            <select value={filasPorPagina} onChange={(e) => { setFilasPorPagina(Number(e.target.value)); setPagina(1) }}
+              style={{ padding: '4px 8px', borderRadius: '4px', border: '1px solid #D1D5DB', fontSize: '12px' }}>
+              <option value={25}>25 / página</option>
+              <option value={50}>50 / página</option>
+              <option value={100}>100 / página</option>
+            </select>
+          </div>
 
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px', tableLayout: 'fixed', minWidth: '1400px' }}>
-                <thead style={{ background: '#F8FAFC', borderBottom: '2px solid #E5E7EB', position: 'sticky', top: 0, zIndex: 10 }}>
-                  <tr>
-                    {[
-                      { campo: 'planta', label: 'Planta', align: 'left', width: '9%' },
-                      { campo: 'proveedor', label: 'Proveedor', align: 'left', width: '12%' },
-                      { campo: 'asesor', label: 'Asesor', align: 'left', width: '11%' },
-                      { campo: 'producto', label: 'Producto', align: 'left', width: '12%' },
-                      { campo: 'galonaje', label: 'Galonaje', align: 'right', width: '9%' },
-                      { campo: 'cliente', label: 'Cliente', align: 'left', width: '15%' },
-                      { campo: 'conductor', label: 'Conductor', align: 'left', width: '12%' },
-                      { campo: 'placa_ventas', label: 'Placa Ventas', align: 'center', width: '7%' },
-                      { campo: 'placa_pvo', label: 'Placa PVO', align: 'center', width: '7%' },
-                      { campo: 'match_placas', label: 'Match', align: 'center', width: '7%' },
-                      { campo: 'nro_scop', label: 'SCOP', align: 'center', width: '7%' },
-                      { campo: 'estado_scop', label: 'Estado', align: 'center', width: '7%' },
-                      { campo: 'fecha_registro', label: 'Fecha', align: 'center', width: '9%' }
-                    ].map((col) => (
-                      <th key={col.campo} onClick={() => handleOrden(col.campo)}
-                        style={{ padding: '10px 6px', textAlign: col.align, fontSize: '10px', fontWeight: 800, color: AZUL, textTransform: 'uppercase', letterSpacing: '0.5px', cursor: 'pointer', width: col.width, userSelect: 'none', borderRight: '1px solid #E5E7EB' }}>
-                        {col.label}{getIconoOrden(col.campo)}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {filasPaginadas.length === 0 ? (
-                    <tr><td colSpan={13} style={{ padding: '40px', textAlign: 'center', color: GRIS }}>Sin registros para los filtros seleccionados</td></tr>
-                  ) : (
-                    filasPaginadas.map((f, i) => {
-                      const matchBadge = getMatchBadge(f.match_placas)
-                      const estadoBadge = getEstadoBadge(f.estado_scop)
-                      const cell = {
-                        padding: '8px 6px',
-                        borderRight: '1px solid #F1F5F9',
-                        whiteSpace: 'normal',
-                        wordBreak: 'break-word',
-                        overflowWrap: 'break-word',
-                        verticalAlign: 'top',
-                        lineHeight: 1.35
-                      }
-                      return (
-                        <tr key={f.id || i} style={{
-                          borderBottom: '1px solid #F1F5F9',
-                          background: f.match_placas === 'diferente' ? '#FEF2F2' : i % 2 ? '#FAFBFC' : 'white',
-                          transition: 'background 0.2s'
-                        }}>
-                          <td style={{ ...cell, fontWeight: 700 }}>{f.planta}</td>
-                          <td style={cell}>{f.proveedor || '—'}</td>
-                          <td style={cell}>{f.asesor || '—'}</td>
-                          <td style={cell}>{f.producto}</td>
-                          <td style={{ ...cell, textAlign: 'right', fontWeight: 700, color: AZUL }}>{fmtGLS(f.galonaje)}</td>
-                          <td style={cell}>{f.cliente || '—'}</td>
-                          <td style={cell}>{f.conductor || '—'}</td>
-                          <td style={{ ...cell, textAlign: 'center', fontFamily: 'monospace', fontWeight: 700 }}>{f.placa_ventas || '—'}</td>
-                          <td style={{ ...cell, textAlign: 'center', fontFamily: 'monospace', fontWeight: 700, color: f.placa_pvo ? AMARILLO : GRIS }}>{f.placa_pvo || '—'}</td>
-                          <td style={{ ...cell, textAlign: 'center' }}>
-                            <span style={{ background: matchBadge.bg, color: matchBadge.color, padding: '3px 6px', borderRadius: '4px', fontSize: '10px', fontWeight: 700, whiteSpace: 'nowrap' }}>{matchBadge.label}</span>
-                          </td>
-                          <td style={{ ...cell, textAlign: 'center', fontFamily: 'monospace', fontSize: '10px' }}>{f.nro_scop || '—'}</td>
-                          <td style={{ ...cell, textAlign: 'center' }}>
-                            <span style={{ background: estadoBadge.bg, color: estadoBadge.color, padding: '3px 6px', borderRadius: '4px', fontSize: '10px', fontWeight: 700, whiteSpace: 'nowrap' }}>{estadoBadge.label}</span>
-                          </td>
-                          <td style={{ ...cell, textAlign: 'center', fontSize: '10px' }}>{fmtFecha(f.fecha_registro)}</td>
-                        </tr>
-                      )
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
+          {/* Tabla */}
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px', minWidth: '1500px' }}>
+              <thead style={{ background: '#F8FAFC', borderBottom: '2px solid #E5E7EB', position: 'sticky', top: 0, zIndex: 10 }}>
+                <tr>
+                  {[
+                    { campo: 'planta', label: 'Planta', align: 'left', width: '8%' },
+                    { campo: 'proveedor', label: 'Proveedor', align: 'left', width: '11%' },
+                    { campo: 'asesor', label: 'Asesor', align: 'left', width: '10%' },
+                    { campo: 'producto', label: 'Producto', align: 'left', width: '11%' },
+                    { campo: 'galonaje', label: 'Galonaje', align: 'right', width: '8%' },
+                    { campo: 'cliente', label: 'Cliente', align: 'left', width: '14%' },
+                    { campo: 'placa_cisterna', label: 'Placa Cisterna', align: 'center', width: '8%' },
+                    { campo: 'placa_pvo', label: 'Placa PVO', align: 'center', width: '8%' },
+                    { campo: 'match_placas', label: 'Match', align: 'center', width: '7%' },
+                    { campo: 'nro_scop', label: 'SCOP', align: 'center', width: '8%' },
+                    { campo: 'estado_scop', label: 'Estado SCOP', align: 'center', width: '9%' },
+                    { campo: 'fecha_od', label: 'Fecha OD', align: 'center', width: '8%' }
+                  ].map((col) => (
+                    <th key={col.campo} onClick={() => handleOrden(col.campo)}
+                      style={{ padding: '10px 6px', textAlign: col.align, fontSize: '10px', fontWeight: 800, color: AZUL, textTransform: 'uppercase', letterSpacing: '0.5px', cursor: 'pointer', width: col.width, userSelect: 'none', borderRight: '1px solid #E5E7EB' }}>
+                      {col.label}{getIconoOrden(col.campo)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {filasPaginadas.length === 0 ? (
+                  <tr><td colSpan={12} style={{ padding: '40px', textAlign: 'center', color: GRIS }}>Sin registros para los filtros seleccionados</td></tr>
+                ) : (
+                  filasPaginadas.map((f, i) => {
+                    const matchBadge = getMatchBadge(f.match_placas)
+                    const estadoBadge = getEstadoBadge(f.estado_scop)
+                    const scopValido = f.nro_scop && String(f.nro_scop).length === 11
+                    const cell = {
+                      padding: '8px 6px',
+                      borderRight: '1px solid #F1F5F9',
+                      whiteSpace: 'normal',
+                      wordBreak: 'break-word',
+                      overflowWrap: 'break-word',
+                      verticalAlign: 'top',
+                      lineHeight: 1.35
+                    }
+                    return (
+                      <tr key={f.id || i} style={{
+                        borderBottom: '1px solid #F1F5F9',
+                        background: f.match_placas === 'diferente' ? '#FEF2F2' : i % 2 ? '#FAFBFC' : 'white',
+                        transition: 'background 0.2s'
+                      }}>
+                        <td style={{ ...cell, fontWeight: 700 }}>{f.planta}</td>
+                        <td style={cell}>{f.proveedor || '—'}</td>
+                        <td style={cell}>{f.asesor || '—'}</td>
+                        <td style={cell}>{f.producto}</td>
+                        <td style={{ ...cell, textAlign: 'right', fontWeight: 700, color: AZUL }}>{fmtGLS(f.galonaje)}</td>
+                        <td style={cell}>{f.cliente || '—'}</td>
+                        <td style={{ ...cell, textAlign: 'center', fontFamily: 'monospace', fontWeight: 700 }}>{f.placa_cisterna || '—'}</td>
+                        <td style={{ ...cell, textAlign: 'center', fontFamily: 'monospace', fontWeight: 700, color: f.placa_pvo ? AMBAR : GRIS }}>{f.placa_pvo || '—'}</td>
+                        <td style={{ ...cell, textAlign: 'center' }}>
+                          <span style={{ background: matchBadge.bg, color: matchBadge.color, padding: '3px 6px', borderRadius: '4px', fontSize: '10px', fontWeight: 700, whiteSpace: 'nowrap' }}>{matchBadge.label}</span>
+                        </td>
+                        <td style={{ ...cell, textAlign: 'center', fontFamily: 'monospace', fontSize: '10px', color: scopValido ? '#111827' : GRIS }}>
+                          {scopValido ? f.nro_scop : '—'}
+                        </td>
+                        <td style={{ ...cell, textAlign: 'center' }}>
+                          <span style={{ background: estadoBadge.bg, color: estadoBadge.color, padding: '3px 6px', borderRadius: '4px', fontSize: '10px', fontWeight: 700, whiteSpace: 'nowrap' }}>{estadoBadge.label}</span>
+                        </td>
+                        <td style={{ ...cell, textAlign: 'center', fontSize: '10px' }}>{fmtFecha(f.fecha_od)}</td>
+                      </tr>
+                    )
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
 
-            {/* Paginación */}
-            <div style={{ padding: '12px 20px', background: '#F8FAFC', borderTop: '1px solid #E5E7EB', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px' }}>
-              <div style={{ color: GRIS }}>Mostrando {(pagina - 1) * filasPorPagina + 1} - {Math.min(pagina * filasPorPagina, totalFilas)} de {totalFilas} registros</div>
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <Boton variante="outline" onClick={() => setPagina(Math.max(1, pagina - 1))} disabled={pagina <= 1}>◀ Anterior</Boton>
-                <Boton variante="outline" onClick={() => setPagina(Math.min(totalPaginas, pagina + 1))} disabled={pagina >= totalPaginas}>Siguiente ▶</Boton>
-              </div>
+          {/* Paginación inferior */}
+          <div style={{ padding: '12px 20px', background: '#F8FAFC', borderTop: '1px solid #E5E7EB', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px' }}>
+            <div style={{ color: GRIS }}>Mostrando {(pagina - 1) * filasPorPagina + 1} - {Math.min(pagina * filasPorPagina, totalFilas)} de {totalFilas} registros</div>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <Boton variante="outline" onClick={() => setPagina(Math.max(1, pagina - 1))} disabled={pagina <= 1}>◀ Anterior</Boton>
+              <Boton variante="outline" onClick={() => setPagina(Math.min(totalPaginas, pagina + 1))} disabled={pagina >= totalPaginas}>Siguiente ▶</Boton>
             </div>
-          </Card>
-        </div>
+          </div>
+        </Card>
       </div>
 
       <style>{`@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }`}</style>
