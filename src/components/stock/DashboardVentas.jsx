@@ -47,29 +47,16 @@ const ESTADO_BG = {
   'ANULADA': '#FEE2E2',
 }
 
-const COLORES_GRAFICO = ['#0033A0', '#0057D8', '#00AEEF', '#166534', '#EAB308', '#F97316', '#DC2626', '#7C3AED']
-
 // ══════════════════════════════════════════════════════════════════
 // HELPERS
 // ══════════════════════════════════════════════════════════════════
 const fmtFecha = (d) => {
   if (!d) return '—'
-  const fecha = new Date(d)
-  const dd = String(fecha.getDate()).padStart(2, '0')
-  const mm = String(fecha.getMonth() + 1).padStart(2, '0')
-  const yy = String(fecha.getFullYear()).slice(2)
+  const f = new Date(d)
+  const dd = String(f.getDate()).padStart(2, '0')
+  const mm = String(f.getMonth() + 1).padStart(2, '0')
+  const yy = String(f.getFullYear()).slice(2)
   return `${dd}/${mm}/${yy}`
-}
-
-const fmtFechaCompleta = (d) => {
-  if (!d) return '—'
-  const fecha = new Date(d)
-  const dd = String(fecha.getDate()).padStart(2, '0')
-  const mm = String(fecha.getMonth() + 1).padStart(2, '0')
-  const yy = String(fecha.getFullYear()).slice(2)
-  const hh = String(fecha.getHours()).padStart(2, '0')
-  const min = String(fecha.getMinutes()).padStart(2, '0')
-  return `${dd}/${mm}/${yy} ${hh}:${min}`
 }
 
 const fmtMoneda = (n) =>
@@ -79,11 +66,19 @@ const hoyISO = () => new Date().toISOString().slice(0, 10)
 
 const diasEntre = (d1, d2) => Math.ceil((new Date(d2) - new Date(d1)) / 86400000)
 
-// ✅ FIX: normalizar respuesta RPC (RETURNS TABLE devuelve array)
+const sumarDias = (iso, n) => {
+  const d = new Date(iso)
+  d.setDate(d.getDate() + n)
+  return d.toISOString().slice(0, 10)
+}
+
+// ✅ FIX 1: normalizar respuesta RPC (RETURNS TABLE devuelve array)
 const normalizarKpis = (k) => {
   if (Array.isArray(k)) return k[0] || null
   return k
 }
+
+const VENTANA_DIAS = 90 // rango máximo del slider
 
 // ══════════════════════════════════════════════════════════════════
 // COMPONENTE PRINCIPAL
@@ -95,10 +90,26 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
   const [cargando, setCargando] = useState(true)
   const [ultimaActualizacion, setUltimaActualizacion] = useState(null)
 
-  // ── Slider de fecha ──
+  // ── Slider de fecha (dinámico) ──
+  const fechaMin = useMemo(() => sumarDias(hoyISO(), -VENTANA_DIAS), [])
+  const fechaMax = useMemo(() => hoyISO(), [])
   const [fechaDesde, setFechaDesde] = useState(hoyISO())
   const [fechaHasta, setFechaHasta] = useState(hoyISO())
   const [modoPersonalizado, setModoPersonalizado] = useState(false)
+
+  const idxDesde = Math.max(0, Math.min(VENTANA_DIAS, diasEntre(fechaMin, fechaDesde)))
+  const idxHasta = Math.max(0, Math.min(VENTANA_DIAS, diasEntre(fechaMin, fechaHasta)))
+
+  const onDragDesde = (i) => {
+    const s = sumarDias(fechaMin, i)
+    setFechaDesde(s > fechaHasta ? fechaHasta : s)
+    setPagina(1)
+  }
+  const onDragHasta = (i) => {
+    const s = sumarDias(fechaMin, i)
+    setFechaHasta(s < fechaDesde ? fechaDesde : s)
+    setPagina(1)
+  }
 
   // ── Filtros ──
   const [filtroPlanta, setFiltroPlanta] = useState('')
@@ -128,33 +139,33 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
   // ── Presets de fecha ──
   const aplicarPreset = (preset) => {
     setModoPersonalizado(false)
-    const hoy = new Date()
-    const hoyStr = hoy.toISOString().slice(0, 10)
+    const hoy = hoyISO()
     switch (preset) {
       case 'hoy':
-        setFechaDesde(hoyStr)
-        setFechaHasta(hoyStr)
+        setFechaDesde(hoy)
+        setFechaHasta(hoy)
         break
-      case 'ayer':
-        const ayer = new Date(hoy); ayer.setDate(hoy.getDate() - 1)
-        setFechaDesde(ayer.toISOString().slice(0, 10))
-        setFechaHasta(ayer.toISOString().slice(0, 10))
+      case 'ayer': {
+        const a = sumarDias(hoy, -1)
+        setFechaDesde(a)
+        setFechaHasta(a)
         break
+      }
       case '7d':
-        const d7 = new Date(hoy); d7.setDate(hoy.getDate() - 7)
-        setFechaDesde(d7.toISOString().slice(0, 10))
-        setFechaHasta(hoyStr)
+        setFechaDesde(sumarDias(hoy, -7))
+        setFechaHasta(hoy)
         break
       case '30d':
-        const d30 = new Date(hoy); d30.setDate(hoy.getDate() - 30)
-        setFechaDesde(d30.toISOString().slice(0, 10))
-        setFechaHasta(hoyStr)
+        setFechaDesde(sumarDias(hoy, -30))
+        setFechaHasta(hoy)
         break
-      case 'mes':
-        const primerDia = new Date(hoy.getFullYear(), hoy.getMonth(), 1)
-        setFechaDesde(primerDia.toISOString().slice(0, 10))
-        setFechaHasta(hoyStr)
+      case 'mes': {
+        const d = new Date()
+        const p = new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10)
+        setFechaDesde(p)
+        setFechaHasta(hoy)
         break
+      }
       case 'custom':
         setModoPersonalizado(true)
         break
@@ -168,7 +179,7 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
   const cargar = useCallback(async () => {
     setCargando(true)
     try {
-      // ✅ FIX 1: capturar error del RPC + normalizar array
+      // ✅ FIX 2: capturar error del RPC + normalizar array
       const { data: k, error: errK } = await supabase.rpc(funcionKPIs, {
         p_desde: fechaDesde,
         p_hasta: fechaHasta
@@ -181,11 +192,12 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
       console.log('📊 KPIs normalizados:', kpisObj)
       setKpis(kpisObj)
 
+      // ✅ FIX 3: filtrar por fecha_od (consistente con KPIs)
       let q = supabase
         .from(vistaSQL)
         .select('*')
-        .gte('fecha_registro', `${fechaDesde}T00:00:00`)
-        .lte('fecha_registro', `${fechaHasta}T23:59:59`)
+        .gte('fecha_od', `${fechaDesde}T00:00:00`)
+        .lte('fecha_od', `${fechaHasta}T23:59:59`)
 
       if (filtroPlanta) q = q.eq('planta', filtroPlanta)
       if (filtroAsesor) q = q.eq('asesor', filtroAsesor)
@@ -194,6 +206,7 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
       if (filtroProveedor) q = q.eq('proveedor', filtroProveedor)
       if (filtroEstado) q = q.eq('estado_scop', filtroEstado)
       if (busqueda) {
+        // ✅ FIX 4: placa_cisterna (no placa_ventas)
         q = q.or(`placa_cisterna.ilike.%${busqueda}%,placa_pvo.ilike.%${busqueda}%,nro_scop.ilike.%${busqueda}%,cliente.ilike.%${busqueda}%`)
       }
 
@@ -349,7 +362,7 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
 
           {/* 🏭 Planta */}
           <Card style={{ padding: '12px', border: `2px solid ${AZUL}`, boxShadow: '0 2px 8px rgba(0,0,0,0.08)' }}>
-            <div style={{ background: AZUL, color: 'white', padding: '8px 10px', margin: '-12px -12px 10px -12px', fontSize: '13px', fontWeight: 800, textAlign: 'center', borderRadius: '0' }}>
+            <div style={{ background: AZUL, color: 'white', padding: '8px 10px', margin: '-12px -12px 10px -12px', fontSize: '13px', fontWeight: 800, textAlign: 'center' }}>
               🏭 Planta
             </div>
             <select value={filtroPlanta} onChange={(e) => { setFiltroPlanta(e.target.value); setPagina(1) }}
@@ -434,28 +447,41 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
         {/* ── ÁREA PRINCIPAL (78%) ── */}
         <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '16px' }}>
 
-          {/* Slider de Fecha */}
+          {/* ═══ ✅ FIX 5: SLIDER DINÁMICO REAL ═══ */}
           <Card style={{ padding: '16px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
-            <div style={{ fontSize: '12px', fontWeight: 700, color: AZUL, marginBottom: '10px', textTransform: 'uppercase', letterSpacing: '0.5px', textAlign: 'center' }}>
+            <div style={{ fontSize: '12px', fontWeight: 700, color: AZUL, marginBottom: '14px', textTransform: 'uppercase', letterSpacing: '0.5px', textAlign: 'center' }}>
               📅 Rango de fechas
             </div>
 
             {!modoPersonalizado ? (
               <>
-                <div style={{ position: 'relative', height: '8px', background: '#E5E7EB', borderRadius: '4px', marginBottom: '12px' }}>
+                {/* Dual-range slider */}
+                <div style={{ position: 'relative', height: '36px', marginBottom: '8px' }}>
+                  {/* track base */}
+                  <div style={{ position: 'absolute', top: '14px', left: 0, right: 0, height: '8px', background: '#E5E7EB', borderRadius: '4px' }} />
+                  {/* track progreso */}
                   <div style={{
-                    position: 'absolute', left: '0%', right: '0%', height: '100%',
-                    background: `linear-gradient(90deg, ${AZUL}, ${CYAN})`, borderRadius: '4px'
+                    position: 'absolute', top: '14px', height: '8px', borderRadius: '4px',
+                    background: `linear-gradient(90deg, ${AZUL}, ${CYAN})`,
+                    left: `${(idxDesde / VENTANA_DIAS) * 100}%`,
+                    right: `${100 - (idxHasta / VENTANA_DIAS) * 100}%`
                   }} />
-                  <div style={{ position: 'absolute', left: '0%', top: '50%', transform: 'translate(-50%, -50%)', width: '16px', height: '16px', borderRadius: '50%', background: AZUL, border: '2px solid white', boxShadow: '0 2px 4px rgba(0,0,0,0.2)' }} />
-                  <div style={{ position: 'absolute', right: '0%', top: '50%', transform: 'translate(50%, -50%)', width: '16px', height: '16px', borderRadius: '50%', background: CYAN, border: '2px solid white', boxShadow: '0 2px 4px rgba(0,0,0,0.2)' }} />
+                  {/* range desde */}
+                  <input type="range" className="dual-range" min="0" max={VENTANA_DIAS} value={idxDesde}
+                    onChange={(e) => onDragDesde(Number(e.target.value))}
+                    style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '36px' }} />
+                  {/* range hasta */}
+                  <input type="range" className="dual-range" min="0" max={VENTANA_DIAS} value={idxHasta}
+                    onChange={(e) => onDragHasta(Number(e.target.value))}
+                    style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '36px' }} />
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: GRIS, marginBottom: '12px', fontWeight: 600 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: AZUL, fontWeight: 800, marginBottom: '14px' }}>
                   <span>{fmtFecha(fechaDesde)}</span>
                   <span>{fmtFecha(fechaHasta)}</span>
                 </div>
 
+                {/* Presets */}
                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '8px', justifyContent: 'center' }}>
                   {[
                     { id: 'hoy', label: 'Hoy' },
@@ -468,8 +494,11 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
                     <button key={p.id} onClick={() => aplicarPreset(p.id)}
                       style={{
                         padding: '6px 12px', borderRadius: '14px',
-                        border: '1px solid #D1D5DB', background: 'white', color: '#374151',
-                        fontSize: '11px', fontWeight: 700, cursor: 'pointer', transition: 'all 0.2s'
+                        border: '1px solid #D1D5DB',
+                        background: 'white',
+                        color: '#374151',
+                        fontSize: '11px', fontWeight: 700, cursor: 'pointer',
+                        transition: 'all 0.2s'
                       }}>
                       {p.label}
                     </button>
@@ -485,12 +514,14 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
                   <div>
                     <label style={{ fontSize: '11px', fontWeight: 700, color: GRIS, display: 'block', marginBottom: '4px' }}>Desde</label>
-                    <input type="date" value={fechaDesde} onChange={(e) => setFechaDesde(e.target.value)}
+                    <input type="date" value={fechaDesde} min={fechaMin} max={fechaHasta}
+                      onChange={(e) => { setFechaDesde(e.target.value); setPagina(1) }}
                       style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #D1D5DB', fontSize: '13px' }} />
                   </div>
                   <div>
                     <label style={{ fontSize: '11px', fontWeight: 700, color: GRIS, display: 'block', marginBottom: '4px' }}>Hasta</label>
-                    <input type="date" value={fechaHasta} onChange={(e) => setFechaHasta(e.target.value)}
+                    <input type="date" value={fechaHasta} min={fechaDesde} max={fechaMax}
+                      onChange={(e) => { setFechaHasta(e.target.value); setPagina(1) }}
                       style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #D1D5DB', fontSize: '13px' }} />
                   </div>
                 </div>
@@ -522,14 +553,14 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
               <div>
                 <label style={{ fontSize: '11px', fontWeight: 700, color: AZUL, display: 'block', marginBottom: '4px', textTransform: 'uppercase' }}>🔎 SCOP/Placa</label>
                 <input type="text" value={busqueda} onChange={(e) => { setBusqueda(e.target.value); setPagina(1) }}
-                  placeholder="SCOP / Placa / Conductor..."
+                  placeholder="SCOP / Placa / Cor..."
                   style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '13px' }} />
               </div>
               <div style={{ display: 'flex', gap: '8px' }}>
                 <Boton variante="outline" onClick={cargar}>🔄</Boton>
                 <Boton variante="primary" onClick={() => {
                   const csv = ['Planta,Proveedor,Asesor,Producto,Galonaje,Cliente,Placa Cisterna,Placa PVO,Match,SCOP,Estado SCOP,Fecha OD',
-                    ...filasOrdenadas.map(f => `${f.planta},${f.proveedor || ''},${f.asesor || ''},${f.producto},${f.galonaje},${f.cliente || ''},${f.placa_cisterna || ''},${f.placa_pvo || ''},${f.match_placas || ''},${f.nro_scop || ''},${f.estado_scop || ''},${fmtFecha(f.fecha_od || f.fecha_orden_entrega || f.fecha_registro)}`)
+                    ...filasOrdenadas.map(f => `${f.planta},${f.proveedor || ''},${f.asesor || ''},${f.producto},${f.galonaje},${f.cliente || ''},${f.placa_cisterna || ''},${f.placa_pvo || ''},${f.match_placas || ''},${f.nro_scop || ''},${f.estado_scop || ''},${fmtFecha(f.fecha_od || f.fecha_registro)}`)
                   ].join('\n')
                   const blob = new Blob(['\ufeff' + csv], { type: 'text/csv' })
                   const a = document.createElement('a')
@@ -643,6 +674,7 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
       {/* ═══ TABLA FULL-WIDTH (debajo de todo) ═══ */}
       <div style={{ padding: '0 40px 40px 40px', maxWidth: '1920px', margin: '0 auto' }}>
         <Card style={{ padding: 0, overflow: 'hidden', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
+          {/* Título centrado */}
           <div style={{ padding: '14px 20px', background: `linear-gradient(90deg, ${AZUL} 0%, ${AZUL_MEDIO} 100%)`, color: 'white', textAlign: 'center' }}>
             <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 800 }}>📋 Detalle - Registro de Pedidos</h4>
             <div style={{ fontSize: '11px', opacity: 0.9, marginTop: '4px' }}>
@@ -650,6 +682,7 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
             </div>
           </div>
 
+          {/* Controles de paginación */}
           <div style={{ padding: '10px 20px', background: '#F8FAFC', borderBottom: '1px solid #E5E7EB', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '12px', fontSize: '12px' }}>
             <select value={filasPorPagina} onChange={(e) => { setFilasPorPagina(Number(e.target.value)); setPagina(1) }}
               style={{ padding: '4px 8px', borderRadius: '4px', border: '1px solid #D1D5DB', fontSize: '12px', color: '#111827' }}>
@@ -659,6 +692,7 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
             </select>
           </div>
 
+          {/* Tabla */}
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px', minWidth: '1500px' }}>
               <thead style={{ background: '#F8FAFC', borderBottom: '2px solid #E5E7EB', position: 'sticky', top: 0, zIndex: 10 }}>
@@ -692,6 +726,7 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
                     const matchBadge = getMatchBadge(f.match_placas)
                     const estadoBadge = getEstadoBadge(f.estado_scop)
                     const scopValido = f.nro_scop && String(f.nro_scop).length === 11
+                    // ✅ FIX 6: fallback para FECHA OD
                     const fechaOD = f.fecha_od || f.fecha_orden_entrega || f.fecha_registro
                     const cell = {
                       padding: '8px 6px',
@@ -734,6 +769,7 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
             </table>
           </div>
 
+          {/* Paginación inferior */}
           <div style={{ padding: '12px 20px', background: '#F8FAFC', borderTop: '1px solid #E5E7EB', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px' }}>
             <div style={{ color: GRIS }}>Mostrando {(pagina - 1) * filasPorPagina + 1} - {Math.min(pagina * filasPorPagina, totalFilas)} de {totalFilas} registros</div>
             <div style={{ display: 'flex', gap: '8px' }}>
@@ -747,7 +783,43 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
       {/* ═══ ESTILOS GLOBALES ═══ */}
       <style>{`
         @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+        /* ✅ FIX 7: fuerza color oscuro en todos los selects y opciones */
         select, select option { color: #111827 !important; background: white !important; }
+        /* ✅ FIX 8: estilos del dual-range slider */
+        input.dual-range {
+          -webkit-appearance: none;
+          appearance: none;
+          background: transparent;
+          pointer-events: none;
+          outline: none;
+          margin: 0;
+        }
+        input.dual-range::-webkit-slider-runnable-track { background: transparent; border: none; }
+        input.dual-range::-moz-range-track { background: transparent; border: none; }
+        input.dual-range::-webkit-slider-thumb {
+          -webkit-appearance: none;
+          appearance: none;
+          pointer-events: auto;
+          width: 18px;
+          height: 18px;
+          border-radius: 50%;
+          background: #fff;
+          border: 3px solid ${AZUL};
+          cursor: grab;
+          box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+          margin-top: 0;
+        }
+        input.dual-range::-moz-range-thumb {
+          pointer-events: auto;
+          width: 18px;
+          height: 18px;
+          border-radius: 50%;
+          background: #fff;
+          border: 3px solid ${AZUL};
+          cursor: grab;
+          box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+        }
+        input.dual-range:active::-webkit-slider-thumb { cursor: grabbing; }
       `}</style>
     </div>
   )
