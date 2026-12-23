@@ -62,13 +62,12 @@ const VENTANA_DIAS = 90
 // COMPONENTE PRINCIPAL
 // ══════════════════════════════════════════════════════════════════
 export default function DashboardVentas({ rol, permisos, onVolver, modo = 'ventas' }) {
-  // ── Estado de datos ──
   const [filas, setFilas] = useState([])
   const [kpis, setKpis] = useState(null)
   const [cargando, setCargando] = useState(true)
   const [ultimaActualizacion, setUltimaActualizacion] = useState(null)
 
-  // ── Slider de fecha ──
+  // Slider de fecha
   const fechaMin = useMemo(() => sumarDias(hoyISO(), -VENTANA_DIAS), [])
   const fechaMax = useMemo(() => hoyISO(), [])
   const [fechaDesde, setFechaDesde] = useState(hoyISO())
@@ -78,7 +77,7 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
   const idxDesde = Math.max(0, Math.min(VENTANA_DIAS, diasEntre(fechaMin, fechaDesde)))
   const idxHasta = Math.max(0, Math.min(VENTANA_DIAS, diasEntre(fechaMin, fechaHasta)))
 
-  // ── Filtros ──
+  // Filtros
   const [filtroPlanta, setFiltroPlanta] = useState('')
   const [filtroProveedor, setFiltroProveedor] = useState('')
   const [filtroAsesor, setFiltroAsesor] = useState('')
@@ -87,25 +86,22 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
   const [filtroEstado, setFiltroEstado] = useState('')
   const [busqueda, setBusqueda] = useState('')
 
-  // ── Paginación y ordenamiento ──
+  // Paginación y ordenamiento
   const [pagina, setPagina] = useState(1)
   const [filasPorPagina, setFilasPorPagina] = useState(25)
   const [ordenCampo, setOrdenCampo] = useState('galonaje')
   const [ordenDir, setOrdenDir] = useState('desc')
   const [kpiActivo, setKpiActivo] = useState('')
 
-  // ✅ FIX: useRef para evitar bucles y trackear montaje
   const mountedRef = useRef(true)
   const loadingTimeoutRef = useRef(null)
 
-  // ── Config según modo (estable, no cambia) ──
   const esPedidos = modo === 'pedidos'
   const vistaSQL = esPedidos ? 'vw_control_registro_pedidos' : 'vw_dashboard_ventas_detalle'
   const funcionKPIs = esPedidos ? 'fn_kpis_registro_pedidos' : 'fn_kpis_ventas_detalle'
   const titulo = esPedidos ? 'CONTROL DE REGISTRO DE PEDIDOS' : 'DASHBOARD DE VENTAS'
   const icono = esPedidos ? '📋' : '📊'
 
-  // ── Presets de fecha ──
   const aplicarPreset = (preset) => {
     setModoPersonalizado(false)
     const hoy = hoyISO()
@@ -132,14 +128,11 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
     setPagina(1)
   }
 
-  // ── Carga de datos (optimizada) ──
+  // ── Carga de datos ──
   const cargar = useCallback(async () => {
-    // ✅ FIX: limpiar timeout anterior
     if (loadingTimeoutRef.current) clearTimeout(loadingTimeoutRef.current)
-    
     setCargando(true)
-    
-    // ✅ FIX: timeout de seguridad (30 segundos)
+
     loadingTimeoutRef.current = setTimeout(() => {
       if (mountedRef.current) {
         setCargando(false)
@@ -152,21 +145,15 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
         p_desde: fechaDesde,
         p_hasta: fechaHasta
       })
-      
-      if (errK) {
-        console.error('❌ Error RPC KPIs:', errK)
-        toast.error('Error KPIs: ' + errK.message)
-      }
-      
-      if (mountedRef.current) {
-        setKpis(normalizarKpis(k))
-      }
+      if (errK) console.error('❌ Error RPC KPIs:', errK)
+      if (mountedRef.current) setKpis(normalizarKpis(k))
 
       let q = supabase
         .from(vistaSQL)
         .select('*')
         .gte('fecha_od', `${fechaDesde}T00:00:00`)
         .lte('fecha_od', `${fechaHasta}T23:59:59`)
+        .not('nro_scop', 'is', null)  // ✅ FILTRO SCOP VÁLIDO
 
       if (filtroPlanta) q = q.eq('planta', filtroPlanta)
       if (filtroAsesor) q = q.eq('asesor', filtroAsesor)
@@ -180,7 +167,7 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
 
       const { data, error } = await q
       if (error) throw error
-      
+
       if (mountedRef.current) {
         setFilas(data || [])
         setUltimaActualizacion(new Date())
@@ -188,15 +175,10 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
       }
     } catch (e) {
       console.error('💥 Error en cargar:', e)
-      if (mountedRef.current) {
-        toast.error('Error: ' + e.message)
-      }
+      if (mountedRef.current) toast.error('Error: ' + e.message)
     } finally {
-      // ✅ FIX: siempre limpiar timeout y estado
       if (loadingTimeoutRef.current) clearTimeout(loadingTimeoutRef.current)
-      if (mountedRef.current) {
-        setCargando(false)
-      }
+      if (mountedRef.current) setCargando(false)
     }
   }, [fechaDesde, fechaHasta, filtroPlanta, filtroAsesor, filtroProducto, filtroCliente, filtroEstado, filtroProveedor, busqueda, vistaSQL, funcionKPIs])
 
@@ -209,7 +191,7 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
     }
   }, [cargar])
 
-  // ── Datos para gráficos ──
+  // Gráficos
   const porPlanta = useMemo(() => {
     const agg = {}
     filas.forEach((f) => { agg[f.planta] = agg[f.planta] || { planta: f.planta, galonaje: 0 }; agg[f.planta].galonaje += Number(f.galonaje || 0) })
@@ -229,7 +211,7 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
     return Object.values(agg).sort((a, b) => b.galonaje - a.galonaje)
   }, [filas])
 
-  // ── Ordenamiento y paginación ──
+  // Ordenamiento y paginación
   const filasOrdenadas = useMemo(() => {
     let r = [...filas]
     if (kpiActivo === 'galonaje') r.sort((a, b) => Number(b.galonaje || 0) - Number(a.galonaje || 0))
@@ -268,9 +250,6 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
 
   const getEstadoBadge = (e) => (e ? { label: e, color: ESTADO_COLOR[e] || GRIS, bg: ESTADO_BG[e] || '#F3F4F6' } : { label: '—', color: GRIS, bg: '#F3F4F6' })
 
-  // ════════════════════════════════════════════════════════════════
-  // RENDER
-  // ════════════════════════════════════════════════════════════════
   if (cargando) {
     return (
       <div style={{ padding: 40, textAlign: 'center', color: GRIS, minHeight: '100vh', background: GRIS_CLARO, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
@@ -411,8 +390,8 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
               <div style={{ display: 'flex', gap: '8px' }}>
                 <Boton variante="outline" onClick={cargar}>🔄</Boton>
                 <Boton variante="primary" onClick={() => {
-                  const csv = ['Planta,Proveedor,Asesor,Producto,Galonaje,Cliente,Placa Cisterna,Placa PVO,Match,SCOP,Estado SCOP,Fecha OD',
-                    ...filasOrdenadas.map(f => `${f.planta},${f.proveedor || ''},${f.asesor || ''},${f.producto},${f.galonaje},${f.cliente || ''},${f.placa_cisterna || ''},${f.placa_pvo || ''},${f.match_placas || ''},${f.nro_scop || ''},${f.estado_scop || ''},${fmtFecha(f.fecha_od || f.fecha_registro)}`)
+                  const csv = ['Planta,Proveedor,Asesor,Producto,Galonaje,Monto,Cliente,Placa Cisterna,Placa PVO,Match,SCOP,Estado SCOP,Fecha OD',
+                    ...filasOrdenadas.map(f => `${f.planta},${f.proveedor || ''},${f.asesor || ''},${f.producto},${f.galonaje},${f.monto || 0},${f.cliente || ''},${f.placa_cisterna || ''},${f.placa_pvo || ''},${f.match_placas || ''},${f.nro_scop || ''},${f.estado_scop || ''},${fmtFecha(f.fecha_od || f.fecha_registro)}`)
                   ].join('\n')
                   const blob = new Blob(['\ufeff' + csv], { type: 'text/csv' })
                   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `registro_pedidos_${fechaDesde}_${fechaHasta}.csv`; a.click()
@@ -475,10 +454,10 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
             <Card style={{ padding: '16px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
               <h4 style={{ margin: '0 0 12px', color: AZUL, fontSize: '13px', fontWeight: 800, textAlign: 'center' }}>🏭 Galonaje por planta</h4>
               <ResponsiveContainer width="100%" height={280}>
-                <BarChart data={porPlanta} layout="vertical" margin={{ left: 80 }}>
+                <BarChart data={porPlanta} layout="vertical" margin={{ left: 130 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
                   <XAxis type="number" tick={{ fontSize: 11 }} />
-                  <YAxis type="category" dataKey="planta" tick={{ fontSize: 10 }} width={80} />
+                  <YAxis type="category" dataKey="planta" tick={{ fontSize: 10, textAnchor: 'end' }} width={120} />
                   <Tooltip formatter={(v) => fmtGLS(v) + ' gls'} />
                   <Bar dataKey="galonaje" fill={AZUL} radius={[0, 4, 4, 0]} />
                 </BarChart>
@@ -508,17 +487,18 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
                 <tr>
                   {[
                     { campo: 'planta', label: 'Planta', align: 'left', width: '8%' },
-                    { campo: 'proveedor', label: 'Proveedor', align: 'left', width: '11%' },
+                    { campo: 'proveedor', label: 'Proveedor', align: 'left', width: '10%' },
                     { campo: 'asesor', label: 'Asesor', align: 'left', width: '10%' },
-                    { campo: 'producto', label: 'Producto', align: 'left', width: '11%' },
+                    { campo: 'producto', label: 'Producto', align: 'left', width: '10%' },
                     { campo: 'galonaje', label: 'Galonaje', align: 'right', width: '8%' },
-                    { campo: 'cliente', label: 'Cliente', align: 'left', width: '14%' },
-                    { campo: 'placa_cisterna', label: 'Placa Cisterna', align: 'center', width: '8%' },
-                    { campo: 'placa_pvo', label: 'Placa PVO', align: 'center', width: '8%' },
-                    { campo: 'match_placas', label: 'Match', align: 'center', width: '7%' },
+                    { campo: 'monto', label: 'Monto', align: 'right', width: '10%' },
+                    { campo: 'cliente', label: 'Cliente', align: 'left', width: '12%' },
+                    { campo: 'placa_cisterna', label: 'Placa Cisterna', align: 'center', width: '7%' },
+                    { campo: 'placa_pvo', label: 'Placa PVO', align: 'center', width: '7%' },
+                    { campo: 'match_placas', label: 'Match', align: 'center', width: '6%' },
                     { campo: 'nro_scop', label: 'SCOP', align: 'center', width: '8%' },
-                    { campo: 'estado_scop', label: 'Estado SCOP', align: 'center', width: '9%' },
-                    { campo: 'fecha_od', label: 'Fecha OD', align: 'center', width: '8%' }
+                    { campo: 'estado_scop', label: 'Estado SCOP', align: 'center', width: '8%' },
+                    { campo: 'fecha_od', label: 'Fecha OD', align: 'center', width: '7%' }
                   ].map((col) => (
                     <th key={col.campo} onClick={() => handleOrden(col.campo)} style={{ padding: '10px 6px', textAlign: col.align, fontSize: '10px', fontWeight: 800, color: AZUL, textTransform: 'uppercase', letterSpacing: '0.5px', cursor: 'pointer', width: col.width, userSelect: 'none', borderRight: '1px solid #E5E7EB' }}>{col.label}{getIconoOrden(col.campo)}</th>
                   ))}
@@ -526,7 +506,7 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
               </thead>
               <tbody>
                 {filasPaginadas.length === 0 ? (
-                  <tr><td colSpan={12} style={{ padding: '40px', textAlign: 'center', color: GRIS }}>Sin registros para los filtros seleccionados</td></tr>
+                  <tr><td colSpan={13} style={{ padding: '40px', textAlign: 'center', color: GRIS }}>Sin registros para los filtros seleccionados</td></tr>
                 ) : filasPaginadas.map((f, i) => {
                   const matchBadge = getMatchBadge(f.match_placas)
                   const estadoBadge = getEstadoBadge(f.estado_scop)
@@ -540,6 +520,7 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
                       <td style={cell}>{f.asesor || '—'}</td>
                       <td style={cell}>{f.producto}</td>
                       <td style={{ ...cell, textAlign: 'right', fontWeight: 700, color: AZUL }}>{fmtGLS(f.galonaje)}</td>
+                      <td style={{ ...cell, textAlign: 'right', fontWeight: 700, color: VERDE }}>{fmtMoneda(f.monto)}</td>
                       <td style={cell}>{f.cliente || '—'}</td>
                       <td style={{ ...cell, textAlign: 'center', fontFamily: 'monospace', fontWeight: 700 }}>{f.placa_cisterna || '—'}</td>
                       <td style={{ ...cell, textAlign: 'center', fontFamily: 'monospace', fontWeight: 700, color: f.placa_pvo ? AMBAR : GRIS }}>{f.placa_pvo || '—'}</td>
