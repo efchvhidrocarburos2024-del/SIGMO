@@ -79,6 +79,12 @@ const hoyISO = () => new Date().toISOString().slice(0, 10)
 
 const diasEntre = (d1, d2) => Math.ceil((new Date(d2) - new Date(d1)) / 86400000)
 
+// ✅ FIX: normalizar respuesta RPC (RETURNS TABLE devuelve array)
+const normalizarKpis = (k) => {
+  if (Array.isArray(k)) return k[0] || null
+  return k
+}
+
 // ══════════════════════════════════════════════════════════════════
 // COMPONENTE PRINCIPAL
 // ══════════════════════════════════════════════════════════════════
@@ -162,11 +168,18 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
   const cargar = useCallback(async () => {
     setCargando(true)
     try {
-      const { data: k } = await supabase.rpc(funcionKPIs, {
+      // ✅ FIX 1: capturar error del RPC + normalizar array
+      const { data: k, error: errK } = await supabase.rpc(funcionKPIs, {
         p_desde: fechaDesde,
         p_hasta: fechaHasta
       })
-      setKpis(k)
+      if (errK) {
+        console.error('❌ Error RPC KPIs:', errK)
+        toast.error('Error KPIs: ' + errK.message)
+      }
+      const kpisObj = normalizarKpis(k)
+      console.log('📊 KPIs normalizados:', kpisObj)
+      setKpis(kpisObj)
 
       let q = supabase
         .from(vistaSQL)
@@ -181,7 +194,7 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
       if (filtroProveedor) q = q.eq('proveedor', filtroProveedor)
       if (filtroEstado) q = q.eq('estado_scop', filtroEstado)
       if (busqueda) {
-        q = q.or(`placa_ventas.ilike.%${busqueda}%,placa_pvo.ilike.%${busqueda}%,nro_scop.ilike.%${busqueda}%,conductor.ilike.%${busqueda}%,cliente.ilike.%${busqueda}%`)
+        q = q.or(`placa_cisterna.ilike.%${busqueda}%,placa_pvo.ilike.%${busqueda}%,nro_scop.ilike.%${busqueda}%,cliente.ilike.%${busqueda}%`)
       }
 
       const { data, error } = await q
@@ -429,15 +442,10 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
 
             {!modoPersonalizado ? (
               <>
-                {/* Barra visual de slider */}
                 <div style={{ position: 'relative', height: '8px', background: '#E5E7EB', borderRadius: '4px', marginBottom: '12px' }}>
                   <div style={{
-                    position: 'absolute',
-                    left: '0%',
-                    right: '0%',
-                    height: '100%',
-                    background: `linear-gradient(90deg, ${AZUL}, ${CYAN})`,
-                    borderRadius: '4px'
+                    position: 'absolute', left: '0%', right: '0%', height: '100%',
+                    background: `linear-gradient(90deg, ${AZUL}, ${CYAN})`, borderRadius: '4px'
                   }} />
                   <div style={{ position: 'absolute', left: '0%', top: '50%', transform: 'translate(-50%, -50%)', width: '16px', height: '16px', borderRadius: '50%', background: AZUL, border: '2px solid white', boxShadow: '0 2px 4px rgba(0,0,0,0.2)' }} />
                   <div style={{ position: 'absolute', right: '0%', top: '50%', transform: 'translate(50%, -50%)', width: '16px', height: '16px', borderRadius: '50%', background: CYAN, border: '2px solid white', boxShadow: '0 2px 4px rgba(0,0,0,0.2)' }} />
@@ -448,7 +456,6 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
                   <span>{fmtFecha(fechaHasta)}</span>
                 </div>
 
-                {/* Presets */}
                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '8px', justifyContent: 'center' }}>
                   {[
                     { id: 'hoy', label: 'Hoy' },
@@ -461,11 +468,8 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
                     <button key={p.id} onClick={() => aplicarPreset(p.id)}
                       style={{
                         padding: '6px 12px', borderRadius: '14px',
-                        border: '1px solid #D1D5DB',
-                        background: 'white',
-                        color: '#374151',
-                        fontSize: '11px', fontWeight: 700, cursor: 'pointer',
-                        transition: 'all 0.2s'
+                        border: '1px solid #D1D5DB', background: 'white', color: '#374151',
+                        fontSize: '11px', fontWeight: 700, cursor: 'pointer', transition: 'all 0.2s'
                       }}>
                       {p.label}
                     </button>
@@ -639,7 +643,6 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
       {/* ═══ TABLA FULL-WIDTH (debajo de todo) ═══ */}
       <div style={{ padding: '0 40px 40px 40px', maxWidth: '1920px', margin: '0 auto' }}>
         <Card style={{ padding: 0, overflow: 'hidden', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
-          {/* Título centrado */}
           <div style={{ padding: '14px 20px', background: `linear-gradient(90deg, ${AZUL} 0%, ${AZUL_MEDIO} 100%)`, color: 'white', textAlign: 'center' }}>
             <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 800 }}>📋 Detalle - Registro de Pedidos</h4>
             <div style={{ fontSize: '11px', opacity: 0.9, marginTop: '4px' }}>
@@ -647,7 +650,6 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
             </div>
           </div>
 
-          {/* Controles de paginación */}
           <div style={{ padding: '10px 20px', background: '#F8FAFC', borderBottom: '1px solid #E5E7EB', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '12px', fontSize: '12px' }}>
             <select value={filasPorPagina} onChange={(e) => { setFilasPorPagina(Number(e.target.value)); setPagina(1) }}
               style={{ padding: '4px 8px', borderRadius: '4px', border: '1px solid #D1D5DB', fontSize: '12px', color: '#111827' }}>
@@ -657,7 +659,6 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
             </select>
           </div>
 
-          {/* Tabla */}
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px', minWidth: '1500px' }}>
               <thead style={{ background: '#F8FAFC', borderBottom: '2px solid #E5E7EB', position: 'sticky', top: 0, zIndex: 10 }}>
@@ -691,7 +692,6 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
                     const matchBadge = getMatchBadge(f.match_placas)
                     const estadoBadge = getEstadoBadge(f.estado_scop)
                     const scopValido = f.nro_scop && String(f.nro_scop).length === 11
-                    // ✅ FIX 2: fallback para FECHA OD
                     const fechaOD = f.fecha_od || f.fecha_orden_entrega || f.fecha_registro
                     const cell = {
                       padding: '8px 6px',
@@ -734,7 +734,6 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
             </table>
           </div>
 
-          {/* Paginación inferior */}
           <div style={{ padding: '12px 20px', background: '#F8FAFC', borderTop: '1px solid #E5E7EB', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px' }}>
             <div style={{ color: GRIS }}>Mostrando {(pagina - 1) * filasPorPagina + 1} - {Math.min(pagina * filasPorPagina, totalFilas)} de {totalFilas} registros</div>
             <div style={{ display: 'flex', gap: '8px' }}>
@@ -748,7 +747,6 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
       {/* ═══ ESTILOS GLOBALES ═══ */}
       <style>{`
         @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
-        /* ✅ FIX 1: fuerza color oscuro en todos los selects y opciones */
         select, select option { color: #111827 !important; background: white !important; }
       `}</style>
     </div>
