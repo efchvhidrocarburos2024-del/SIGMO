@@ -459,14 +459,18 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
             <Card style={{ padding: '16px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)', border: '1px solid #E5E7EB' }}>
   <h4 style={{ margin: '0 0 12px', color: AZUL, fontSize: '13px', fontWeight: 800, textAlign: 'center' }}>🏭 Galonaje por planta</h4>
   <ResponsiveContainer width="100%" height={280}>
-    <BarChart data={porPlanta} layout="vertical" margin={{ top: 10, right: 20, bottom: 10, left: 90 }}>
+    <BarChart data={porPlanta} layout="vertical" margin={{ top: 10, right: 30, bottom: 10, left: 100 }}>
       <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
-      <XAxis type="number" tick={{ fontSize: 11 }} />
+      <XAxis 
+        type="number" 
+        tick={{ fontSize: 11 }}
+        domain={[0, 'auto']}  // ✅ FIX: dominio automático
+      />
       <YAxis 
         type="category" 
         dataKey="planta" 
         tick={{ fontSize: 10, textAnchor: 'end', dx: -5 }} 
-        width={85}
+        width={90}
       />
       <Tooltip formatter={(v) => fmtGLS(v) + ' gls'} />
       <Bar dataKey="galonaje" fill={AZUL} radius={[0, 4, 4, 0]} />
