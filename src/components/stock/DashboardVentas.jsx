@@ -25,16 +25,19 @@ const GRIS_CLARO = '#F1F5F9'
 const GRIS_BORDE = '#E5E7EB'
 
 // ══════════════════════════════════════════════════════════════════
-// COLORES DE ESTADO SCOP
+// COLORES DE ESTADO SCOP (solo estados válidos)
 // ══════════════════════════════════════════════════════════════════
 const ESTADO_COLOR = {
   'SOLICITADA': AMARILLO, 'VENDIDA': AMBAR, 'POR DESPACHAR': VERDE,
-  'DESPACHADA': VERDE, 'CERRADA': VERDE, 'RECHAZADA': ROJO, 'ANULADA': ROJO,
+  'DESPACHADA': VERDE, 'CERRADA': VERDE,
 }
 const ESTADO_BG = {
   'SOLICITADA': '#FEF3C7', 'VENDIDA': '#FFEDD5', 'POR DESPACHAR': '#DCFCE7',
-  'DESPACHADA': '#DCFCE7', 'CERRADA': '#DCFCE7', 'RECHAZADA': '#FEE2E2', 'ANULADA': '#FEE2E2',
+  'DESPACHADA': '#DCFCE7', 'CERRADA': '#DCFCE7',
 }
+
+// ✅ Estados válidos para el dashboard (excluye RECHAZADA y ANULADA)
+const ESTADOS_VALIDOS = ['SOLICITADA', 'VENDIDA', 'POR DESPACHAR', 'DESPACHADA', 'CERRADA']
 
 // ══════════════════════════════════════════════════════════════════
 // HELPERS
@@ -154,6 +157,7 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
         .gte('fecha_od', `${fechaDesde}T00:00:00`)
         .lte('fecha_od', `${fechaHasta}T23:59:59`)
         .not('nro_scop', 'is', null)  // ✅ FILTRO SCOP VÁLIDO
+        .not('estado_scop', 'in', '(RECHAZADA,ANULADA)')  // ✅ EXCLUIR RECHAZADA Y ANULADA
 
       if (filtroPlanta) q = q.eq('planta', filtroPlanta)
       if (filtroAsesor) q = q.eq('asesor', filtroAsesor)
@@ -312,7 +316,8 @@ export default function DashboardVentas({ rol, permisos, onVolver, modo = 'venta
           <Card style={{ padding: '12px', border: `2px solid ${AZUL}`, boxShadow: '0 2px 8px rgba(0,0,0,0.08)' }}>
             <div style={{ background: AZUL, color: 'white', padding: '8px 10px', margin: '-12px -12px 10px -12px', fontSize: '13px', fontWeight: 800, textAlign: 'center' }}>🎯 Estado de SCOP</div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              {['SOLICITADA', 'VENDIDA', 'POR DESPACHAR', 'DESPACHADA', 'CERRADA', 'RECHAZADA', 'ANULADA'].map(estado => {
+              {/* ✅ SOLO ESTADOS VÁLIDOS (excluye RECHAZADA y ANULADA) */}
+              {ESTADOS_VALIDOS.map(estado => {
                 const color = ESTADO_COLOR[estado] || GRIS
                 const bg = ESTADO_BG[estado] || '#F3F4F6'
                 const activo = filtroEstado === estado
